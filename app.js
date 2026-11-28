@@ -1147,6 +1147,9 @@ function renderWelcomeHub() {
       </div>
     </div>
 
+    <!-- VISUALISASI DISTRIBUSI RISIKO PORTOFOLIO & FILTER -->
+    ${typeof renderHubPortfolioBarHTML === 'function' ? renderHubPortfolioBarHTML(projects, { cntLayak, cntBersyarat, cntTolak, cntPending, totalPlafond }) : ''}
+
     <!-- STATISTIK METRIK PORTOFOLIO -->
     <div class="hub-stat-grid">
       <div class="hub-stat-card">
@@ -3533,12 +3536,32 @@ function compute5CAnalysis(proj, f23 = {}, m = null) {
     collateral: Number(categorySums.collateral.toFixed(2))
   };
 
-  // Populate legacy backward-compatible properties
+  // Populate legacy backward-compatible properties (100% Data-Driven, Zero Hardcode)
   const charScore = categoryScores.character;
-  const capitScore = 0;
   const capScore = categoryScores.capacity;
   const condScore = categoryScores.condition;
   const collScore = categoryScores.collateral;
+
+  const dynDerPts = isZeroDebt ? 35 : (der <= 1.0 ? 35 : (der <= 2.0 ? 28 : (der <= 2.5 ? 22 : (der <= 4.0 ? 12 : 4))));
+  const dynCrPts = (isNoDebtCL || cr === null) ? 25 : (cr >= 1.5 ? 25 : (cr >= 1.2 ? 20 : (cr >= 1.0 ? 15 : (cr >= 0.8 ? 8 : 2))));
+  const dynNwcPts = nwcVal > 0 ? (nwcVal >= reqPlafond * 0.25 ? 20 : 14) : 0;
+  const dynEqPts = eq > 0 ? (reErosion <= 10 ? 20 : (reErosion <= 35 ? 12 : 5)) : 0;
+  const capitScore = Math.max(0, Math.min(100, Math.round(dynDerPts + dynCrPts + dynNwcPts + dynEqPts)));
+
+  const dynGpmPts = gpm >= 15 ? 35 : (gpm >= 10 ? 28 : (gpm >= 5 ? 18 : (gpm >= 0 ? 8 : 0)));
+  const cashGapVal = (m && typeof m.cashGapAtSCFMaturity_Actual === 'number') ? m.cashGapAtSCFMaturity_Actual : 0;
+  const dynTenorPts = cashGapVal <= -15 ? 30 : (cashGapVal <= 0 ? 24 : (cashGapVal <= 30 ? 12 : 0));
+  const dynIcrPts = icr >= 3.0 ? 20 : (icr >= 1.5 ? 15 : (icr >= 1.0 ? 9 : 0));
+  const dynRunwayPts = runwayDays >= 90 ? 15 : (runwayDays >= 45 ? 11 : (runwayDays >= 20 ? 6 : 1));
+
+  const dynInvPts = invRatio >= 100 ? 50 : (invRatio >= 75 ? 40 : (invRatio >= 40 ? 25 : 10));
+  const dynFaPts = faRatio >= 120 ? 50 : (faRatio >= 100 ? 40 : (faRatio >= 70 ? 28 : (faRatio >= 40 ? 15 : 5)));
+
+  const dynLogPts = proj.procurementMethod === 'none' ? 35 : (proj.procurementMethod === 'domestic' ? 28 : 18);
+  const dynFxPts = (proj.usdAmount || 0) > 0 ? 16 : 30;
+  const revG = (m && typeof m.revGrowth === 'number') ? m.revGrowth : 0;
+  const dynGrowthPts = revG >= 10 ? 20 : (revG >= 0 ? 15 : (revG >= -10 ? 8 : 2));
+  const dynSchemePts = (proj.kmkTenorDays || 0) > 0 ? 7 : 15;
 
   const charAgeNote = `Lama berdiri ${businessAge} tahun (${estYr}) - ${businessAge >= 5 ? 'Stabilitas operasional mapan' : 'Tahap pertumbuhan bisnis'}`;
   const defaultStatusText = proj.defaultHistory === 'defaulted' ? 'Pernah Wanprestasi / Gagal Bayar' : 'Belum Pernah Wanprestasi (Track Record Bersih)';
@@ -3560,8 +3583,10 @@ function compute5CAnalysis(proj, f23 = {}, m = null) {
   const sippStatus = proj.sippStatus === 'bankrupt' ? 'Sedang Menghadapi Permohonan PKPU / Pailit' : (proj.sippStatus === 'disputed' ? 'Terdapat Perkara Gugatan Perdata' : 'Nihil Gugatan Wanprestasi / PKPU');
   const newsStatusText = proj.negativeNews === 'negative' ? 'Terdeteksi Berita Negatif di Media' : 'Nihil Berita Negatif di Media';
 
-  const dscrStr = typeof annualDSCR === 'number' && !isNaN(annualDSCR) ? `${annualDSCR.toFixed(2)}x` : '1.20x';
-  const capNote = `Kapasitas Cash Flow (DSCR ${dscrStr}) & Perputaran Piutang-Hutang memadai.`;
+  const dscrStr = typeof annualDSCR === 'number' && !isNaN(annualDSCR) ? `${annualDSCR.toFixed(2)}x` : 'N/A';
+  const capNote = (typeof annualDSCR === 'number' && annualDSCR >= 1.2 && gpm >= 5)
+    ? `Kapasitas Cash Flow (DSCR ${dscrStr}, GPM ${gpm.toFixed(1)}%) & perputaran operasional memadai.`
+    : `Kapasitas tertekan (DSCR ${dscrStr}, GPM ${gpm.toFixed(1)}%, Cash Runway ${Math.round(runwayDays)} hr) — butuh mitigasi margin & likuiditas.`;
   const crStr = cr !== null && typeof cr === 'number' && !isNaN(cr) ? `${cr.toFixed(2)}x` : 'N/A (Bebas Utang)';
   const derStr = der !== null && typeof der === 'number' && !isNaN(der) ? `${(der * 100).toFixed(0)}%` : '0%';
   const roaStr = roa !== null && typeof roa === 'number' && !isNaN(roa) ? `${roa.toFixed(1)}%` : '0.0%';
@@ -3634,10 +3659,10 @@ function compute5CAnalysis(proj, f23 = {}, m = null) {
       maxNewsPts: 20,
       total: charScore
     },
-    capBreakdown: { gpmPts: 28, maxGpmPts: 35, tenorPts: 20, maxTenorPts: 30, icrPts: 15, maxIcrPts: 20, runwayPts: 10, maxRunwayPts: 15, icrVal: icr, total: capScore },
-    capitBreakdown: { derPts: 28, maxDerPts: 35, crPts: 20, maxCrPts: 25, nwcPts: 15, maxNwcPts: 20, eqPts: 15, maxEqPts: 20, total: capitScore },
-    collBreakdown: { invPts: 40, maxInvPts: 50, faPts: 40, maxFaPts: 50, total: collScore },
-    condBreakdown: { logPts: 25, maxLogPts: 35, fxPts: 25, maxFxPts: 30, growthPts: 16, maxGrowthPts: 20, schemePts: 15, maxSchemePts: 15, total: condScore }
+    capBreakdown: { gpmPts: dynGpmPts, maxGpmPts: 35, tenorPts: dynTenorPts, maxTenorPts: 30, icrPts: dynIcrPts, maxIcrPts: 20, runwayPts: dynRunwayPts, maxRunwayPts: 15, icrVal: icr, total: capScore },
+    capitBreakdown: { derPts: dynDerPts, maxDerPts: 35, crPts: dynCrPts, maxCrPts: 25, nwcPts: dynNwcPts, maxNwcPts: 20, eqPts: dynEqPts, maxEqPts: 20, total: capitScore },
+    collBreakdown: { invPts: dynInvPts, maxInvPts: 50, faPts: dynFaPts, maxFaPts: 50, total: collScore },
+    condBreakdown: { logPts: dynLogPts, maxLogPts: 35, fxPts: dynFxPts, maxFxPts: 30, growthPts: dynGrowthPts, maxGrowthPts: 20, schemePts: dynSchemePts, maxSchemePts: 15, total: condScore }
   };
 }
 // ============================================================================
@@ -4616,12 +4641,50 @@ function buildDynamicCaseInsights(proj, m) {
     });
   }
 
-  // Deteksi Otomatis Risiko Pengiriman / Impor Barang & Wajib Asuransi Marine Cargo
+  // Deteksi Tambahan Data-Driven (Leverage, Erosi Modal, Tren Penjualan, Lonjakan Utang Pendek)
+  if (typeof m.der23 === 'number' && m.der23 > 2.5 && !m.isNoDebt23) {
+    criticalPointsFin.push({
+      severity: m.der23 > 4.0 ? 'CRITICAL' : 'HIGH',
+      title: `Tekanan Leverage Solvabilitas Tinggi (DER ${fmtNum(m.der23, 2)}x > Batas RAC 2,50x)`,
+      detail: `Total Liabilitas (${fmtRp(m.tl23, true)}) telah mencapai <strong>${fmtNum(m.der23, 2)}x</strong> dari Ekuitas (${fmtRp(m.eq23, true)}). Ketergantungan pembiayaan eksternal yang tinggi mempersempit ruang manuver debitur saat suku bunga naik atau penjualan melambat.`
+    });
+  }
+  if (m.reErosionPct23 > 30) {
+    criticalPointsFin.push({
+      severity: m.reErosionPct23 > 60 ? 'CRITICAL' : 'HIGH',
+      title: `Erosi Ekuitas Akibat Akumulasi Kerugian (${fmtNum(m.reErosionPct23, 1)}% dari Modal Disetor)`,
+      detail: `Akumulasi rugi ditahan telah menggerus <strong>${fmtNum(m.reErosionPct23, 1)}%</strong> modal disetor (${fmtRp(proj.fin23.capital, true)}), menyisakan ekuitas bersih <strong>${fmtRp(m.eq23, true)}</strong>. Memerlukan komitmen suntikan modal atau larangan pembagian dividen.`
+    });
+  }
+  if (m.stDebtGrowth > 40 && (proj.fin23.stDebt || 0) > 0) {
+    criticalPointsFin.push({
+      severity: 'HIGH',
+      title: `Lonjakan Utang Bank Jangka Pendek +${fmtNum(m.stDebtGrowth, 1)}% YoY`,
+      detail: `Utang jangka pendek melonjak dari <strong>${fmtRp(proj.fin22.stDebt, true)}</strong> (${m.yr1}) menjadi <strong>${fmtRp(proj.fin23.stDebt, true)}</strong> (${m.yr2}), melebihi laju pertumbuhan omzet (${fmtPct(m.revGrowth, 1)}). Indikasi ketergantungan pembiayaan untuk menopang modal kerja.`
+    });
+  }
+  if (m.revGrowth < -5) {
+    criticalPointsFin.push({
+      severity: 'HIGH',
+      title: `Kontraksi Pendapatan Usaha ${fmtPct(m.revGrowth, 1)} YoY (${m.yr1} ke ${m.yr2})`,
+      detail: `Penjualan turun dari <strong>${fmtRp(proj.fin22.rev, true)}</strong> menjadi <strong>${fmtRp(proj.fin23.rev, true)}</strong>. Wajib dilakukan klarifikasi penyebab penurunan permintaan pasar atau hilangnya pembeli utama.`
+    });
+  }
+  if (criticalPointsFin.length === 0) {
+    criticalPointsFin.push({
+      severity: 'LOW',
+      title: `Fundamental Keuangan Terkendali (GPM ${fmtPct(m.gpm23, 1)}, Runway ${fmtNum(m.pureCashRunwayMonths, 1)} Bln, NWC ${fmtRp(m.nwc23, true)})`,
+      detail: `Tidak ditemukan anomali kritis pada profitabilitas maupun ketahanan kas jangka pendek berdasarkan data laporan keuangan ${m.yr1}-${m.yr2}. Pemantauan difokuskan pada konsistensi pertumbuhan omzet (${fmtPct(m.revGrowth, 1)}) dan kedisiplinan penagihan piutang (${fmtNum(m.dor23_365, 1)} hari).`
+    });
+  }
+
+  // Deteksi Otomatis Risiko Pengiriman / Impor Barang & Wajib Asuransi Marine Cargo (Dinamis Sesuai Sektor)
+  const sectorLabelShort = (proj.sector || 'Komoditas & Barang Dagang').split('(')[0].trim();
   if (isMaritimeOrImportRisk(proj)) {
     criticalPointsCredit.push({
       severity: 'CRITICAL',
-      title: `Risiko Pengiriman & Kerusakan Komoditas Kedelai Impor di Jalur Laut (Marine Transit Risk)`,
-      detail: `Sistem ASCA mendeteksi komoditas impor melintasi jalur laut internasional. Terdapat risiko basah air laut, pembusukan/kontaminasi biji kedelai, keterlambatan kapal (demurrage), maupun kecelakaan laut lainnya yang berpotensi melenyapkan nilai barang dan memutus arus kas debitur seketika.`
+      title: `Risiko Pengiriman & Kerusakan Barang Impor Sektor ${sectorLabelShort} di Jalur Laut (Marine Transit Risk)`,
+      detail: `Berdasarkan profil usaha <strong>${proj.companyName}</strong> (${proj.sector || '-'}) dengan metode pengadaan impor jalur laut${proj.usdAmount > 0 ? ` dan eksposur valas USD ${proj.usdAmount.toLocaleString('id-ID')}` : ''}, terdapat risiko kerusakan muatan, keterlambatan kapal (demurrage), volatilitas kurs, maupun kecelakaan laut yang dapat memutus siklus konversi kas debitur.`
     });
     mitigations.push({
       title: `Wajib Penutupan Asuransi Marine Cargo Askrindo (Institute Cargo Clauses A - All Risks Warehouse to Warehouse)`,
@@ -5303,9 +5366,7 @@ function render5CTab(proj, m) {
               <div class="fivec-progress-fill" style="width:${catScores.capability}%; background:${getScoreColor(catScores.capability)};"></div>
             </div>
             <div style="font-size:0.64rem; color:#475569; line-height:1.4;">
-              &bull; Tenaga Ahli: <strong>Sesuai Bidang Usaha</strong><br/>
-              &bull; Pasokan Supplier: <strong>Kontrak Pasokan Bahan Baku</strong><br/>
-              &bull; Rekam Jejak: <strong>Volume Kontrak &gt; 5 Proyek (2 Thn)</strong>
+              ${(fiveC.evaluatedParams || []).filter(p => p.category === 'capability').map(p => `&bull; ${p.name}: <strong>${(p.chosenText || '-').substring(0, 38)}${(p.chosenText || '').length > 38 ? '...' : ''}</strong> (${p.score})`).join('<br/>') || '&bull; Data kapabilitas terukur otomatis dari profil usaha'}
             </div>
           </div>
         </div>
@@ -5324,10 +5385,10 @@ function render5CTab(proj, m) {
               <div class="fivec-progress-fill" style="width:${catScores.condition}%; background:${getScoreColor(catScores.condition)};"></div>
             </div>
             <div style="font-size:0.64rem; color:#475569; line-height:1.4;">
-              &bull; Kelangsungan: <strong>Nihil Masalah Ketenagakerjaan</strong><br/>
+              &bull; Sektor: <strong>${(proj.sector || '-').substring(0, 34)}${(proj.sector || '').length > 34 ? '...' : ''}</strong><br/>
               &bull; Skema: <strong>${proj.isTakeOverCredit ? 'Kredit Take Over' : 'Kredit Baru'}</strong><br/>
-              &bull; NPL Sektor OJK: <strong>${typeof proj.sectorNpl === 'number' ? proj.sectorNpl : '2.4'}% (Sehat)</strong><br/>
-              &bull; Cakupan Pasar: <strong>${isMaritimeOrImportRisk(proj) ? 'Impor Valas / Nasional' : 'Distribusi Domestik'}</strong>
+              &bull; NPL Sektor OJK: <strong>${typeof proj.sectorNpl === 'number' ? proj.sectorNpl : '2.4'}% (${(proj.sectorNpl || 2.4) <= 3.0 ? 'Sehat' : 'Waspada'})</strong><br/>
+              &bull; Pengadaan: <strong>${isMaritimeOrImportRisk(proj) ? 'Impor Valas / Jalur Laut' : (proj.procurementMethod === 'domestic' ? 'Distribusi Domestik' : 'Jasa / Non-Kargo')}</strong>
             </div>
           </div>
         </div>
@@ -6621,6 +6682,9 @@ function renderCaseStudyQATab(proj, m) {
         </div>
       </div>
 
+      <!-- LIVE AI UNDERWRITING SYNTHESIS PANEL (DINAMIS DARI DATA INPUT) -->
+      ${typeof renderRekomendasiAIBoxHTML === 'function' ? renderRekomendasiAIBoxHTML(proj, m) : ''}
+
       <!-- DUAL-STAGE UNDERWRITING DECISION & COVENANTS BOX -->
       <div class="dual-stage-box" style="margin:0;">
         <div class="dual-stage-header">
@@ -6709,8 +6773,8 @@ function renderCaseStudyQATab(proj, m) {
                 <div class="term-desc">Seluruh pembayaran pembeli wajib disetor ke rekening penampungan khusus (Escrow Account) di ${proj.bankName}.</div>
               </div>
               <div class="term-card">
-                <div class="term-title"><span>6. Covenant Margin Kotor Kontrak PO</span><span style="color:#0284c7;">GPM &ge; +12,1%</span></div>
-                <div class="term-desc">Margin kotor terikat &ge; +12,1% untuk memastikan kecukupan margin kas operasional menutupi beban bunga dan angsuran.</div>
+                <div class="term-title"><span>6. Covenant Margin Kotor Kontrak PO</span><span style="color:#0284c7;">GPM &ge; +${fmtNum(Math.max(8, m.minRequiredGPM), 1)}%</span></div>
+                <div class="term-desc">Margin kotor terikat minimal <strong>+${fmtNum(Math.max(8, m.minRequiredGPM), 1)}%</strong> (dihitung dinamis dari beban OPEX &amp; bunga aktual ${proj.companyName}) agar arus kas operasional menutup kewajiban kredit.</div>
               </div>
               <div class="term-card" style="grid-column: 1 / -1;">
                 <div class="term-title"><span>7. Personal Guarantee (PG) / Corporate Guarantee (CG)</span><span style="color:#0284c7;">Notariil Mengikat</span></div>
@@ -6803,23 +6867,30 @@ function renderCaseStudyQATab(proj, m) {
                 <td class="num-col" style="color:#166534; font-weight:700;">&ge; +${fmtNum(Math.max(10.5, m.minRequiredGPM), 1)}% (${fmtRp(turnaroundSim.simGP, true)})</td>
                 <td>DSCR naik menjadi <strong>${fmtNum(turnaroundSim.simDSCR, 2)}x</strong></td>
               </tr>
+              ${proj.kmkTenorDays > 0 ? `
               <tr>
                 <td><strong>KMK Backup Khusus (Buffer Likuiditas)</strong></td>
-                <td class="num-col">Standby Auto-Backup ${proj.kmkTenorDays} Hr (Pencairan di Muka)</td>
-                <td class="num-col" style="color:#166534; font-weight:700;">Buffer Positif Bertahap (Maks ${fmtRp(m.recommendedTrancheSize, true)}/Tranche)</td>
+                <td class="num-col">Standby Backup ${proj.kmkTenorDays} Hr</td>
+                <td class="num-col" style="color:#166534; font-weight:700;">Buffer Bertahap (Maks ${fmtRp(m.recommendedTrancheSize, true)}/Tranche)</td>
                 <td>Penyangga likuiditas default tanpa moral hazard penarikan dini</td>
-              </tr>
+              </tr>` : `
+              <tr>
+                <td><strong>Struktur Skema Fasilitas</strong></td>
+                <td class="num-col">${proj.facilityType || 'KMK Mandiri'} (Nihil KMK Backup)</td>
+                <td class="num-col" style="color:#166534; font-weight:700;">Self-Liquidating Escrow Account (${proj.bankName})</td>
+                <td>Struktur bersih tanpa fasilitas talangan ganda</td>
+              </tr>`}
               <tr>
                 <td><strong>Rekomendasi Porsi Coverage Asuransi Kredit Askrindo</strong></td>
-                <td class="num-col">Pengajuan Bank: Coverage 100% (Askrindo Tanggung Semua Risiko)</td>
-                <td class="num-col" style="color:#166534; font-weight:700;">Maksimal ${m.recCoveragePct || 55}% (${fmtRp(proj.requestedPlafond * ((m.recCoveragePct || 55) / 100), true)}) | Risk-Sharing Bank Mitra ${100 - (m.recCoveragePct || 55)}% (${fmtRp(proj.requestedPlafond * ((100 - (m.recCoveragePct || 55)) / 100), true)})</td>
+                <td class="num-col">Plafond Diajukan: ${fmtRp(proj.requestedPlafond, true)}</td>
+                <td class="num-col" style="color:#166534; font-weight:700;">Maksimal ${m.recCoveragePct || 55}% (${fmtRp(proj.requestedPlafond * ((m.recCoveragePct || 55) / 100), true)}) | Risk-Sharing ${proj.bankName} ${100 - (m.recCoveragePct || 55)}% (${fmtRp(proj.requestedPlafond * ((100 - (m.recCoveragePct || 55)) / 100), true)})</td>
                 <td>Prudent underwriting &amp; pembagian risiko proporsional demi skin-in-the-game</td>
               </tr>
               <tr>
-                <td><strong>Agunan Tambahan Fixed Asset</strong></td>
-                <td class="num-col">Tanpa Pengikatan Hak Tanggungan Riil (&lt; 100%)</td>
-                <td class="num-col" style="color:#166534; font-weight:700;">Hak Tanggungan Peringkat I &ge; 120% (${fmtRp(proj.requestedPlafond * 1.2, true)})</td>
-                <td>Loss-absorbing buffer &amp; mitigasi kepastian recovery klaim Askrindo</td>
+                <td><strong>Agunan Tambahan (${m.fiveC?.additionalTypeLabel || 'Fixed Asset'})</strong></td>
+                <td class="num-col">Tercatat: ${fmtRp(m.fiveC?.faVal || 0, true)} (${(m.fiveC?.faRatio || 0).toFixed(0)}% Plafond &bull; ${m.fiveC?.additionalBinding || 'Belum Diikat'})</td>
+                <td class="num-col" style="color:#166534; font-weight:700;">${proj.collateralAdditionalBinding || 'Hak Tanggungan Peringkat I'} &ge; 120% (${fmtRp(proj.requestedPlafond * 1.2, true)})</td>
+                <td>Loss-absorbing buffer &amp; kepastian recovery klaim Askrindo</td>
               </tr>
               ${isMaritimeOrImportRisk(proj) ? `
                 <tr>
@@ -8499,6 +8570,9 @@ function renderPrintableReport(proj, m) {
               </div>
             </div>
 
+            <!-- BAGIAN VII-B: SINTESIS ANALISA FORENSIK & AI COGNITIVE UNDERWRITING -->
+            ${typeof renderPrintableAIOpinionHTML === 'function' ? renderPrintableAIOpinionHTML(proj, m) : ''}
+
             <!-- BAGIAN VIII: KEPUTUSAN KOMITE & REKOMENDASI PENJAMINAN -->
             <div style="border:1.5px solid ${m.isLayak ? '#059669' : (m.isInitialReject ? '#dc2626' : '#d97706')}; border-radius:6px; padding:0.6rem 0.8rem; margin-bottom:0.7rem; background:${m.isLayak ? '#f0fdf4' : (m.isInitialReject ? '#fff5f5' : '#fffbeb')};">
               <div style="font-weight:900; font-size:0.82rem; color:${m.isLayak ? '#166534' : (m.isInitialReject ? '#991b1b' : '#92400e')}; margin-bottom:0.25rem;">
@@ -8536,7 +8610,7 @@ function renderPrintableReport(proj, m) {
                       <li><strong>Jaminan Tambahan Fixed Asset Hak Tanggungan Peringkat I &ge; 120%</strong> (${fmtRp(proj.requestedPlafond * 1.2, true)}) guna melengkapi Agunan Pokok Persediaan Barang (${fmtRp(proj.fin23.inv, true)}) yang diikat Fidusia/CMA.</li>
                       <li><strong>Optimalisasi KMK Backup sebagai Buffer Relaksasi Likuiditas Positif</strong> (penarikan bertahap per tranche maks ${fmtRp(m.recommendedTrancheSize, true)} berbasis bukti invoice riil).</li>
                       <li><strong>Escrow Account Khusus di ${proj.bankName}</strong> untuk penampungan 100% penerimaan kas hasil penagihan piutang.</li>
-                      <li><strong>Covenant Kontrak PO Minimum Gross Margin +12,1%</strong> untuk menjamin arus kas operasional positif.</li>
+                      <li><strong>Covenant Kontrak PO Minimum Gross Margin +${fmtNum(Math.max(8, m.minRequiredGPM), 1)}%</strong> (sesuai struktur biaya &amp; bunga aktual ${proj.companyName}) untuk menjamin arus kas operasional positif.</li>
                       <li><strong>Personal Guarantee (PG) &amp; Corporate Guarantee (CG)</strong> notariil dari pemegang saham pengendali / UBO.</li>
                     </ol>
                   </div>
@@ -9549,14 +9623,17 @@ function switchTab(tabId) {
         renderGradeRiskTab(proj, m);
       } else if (tabId === 'tab-cashflow') {
         renderCashFlowTab(proj, m);
-      } else if (tabId === 'tab-burnrate') {
+      } else if (tabId === 'tab-burn' || tabId === 'tab-burnrate') {
         renderBurnRateTab(proj, m);
-      } else if (tabId === 'tab-stress') {
+      } else if (tabId === 'tab-swcm' || tabId === 'tab-stress') {
         runStressSimulation();
       } else if (tabId === 'tab-dcc') {
         renderDCCTab(proj, m);
+      } else if (tabId === 'tab-ai-intel') {
+        if (typeof renderAIIntelligenceTab === 'function') renderAIIntelligenceTab(proj, m);
       } else if (tabId === 'tab-dashboard') {
         renderDashboardTab(proj, m);
+        if (typeof renderDashboardAIEnhancements === 'function') renderDashboardAIEnhancements(proj, m);
       }
     } catch (e) {
       console.error('Error rendering tab ' + tabId + ':', e);
@@ -10008,6 +10085,9 @@ function renderAll() {
   try { renderScoreCalculationTab(proj, m); } catch (e) { console.error('Error renderScoreCalculationTab:', e); }
   try { renderCaseStudyQATab(proj, m); } catch (e) { console.error('Error renderCaseStudyQATab:', e); }
   try { renderPrintableReport(proj, m); } catch (e) { console.error('Error renderPrintableReport:', e); }
+  try { if (typeof renderAIIntelligenceTab === 'function') renderAIIntelligenceTab(proj, m); } catch (e) { console.error('Error renderAIIntelligenceTab:', e); }
+  try { if (typeof renderDashboardAIEnhancements === 'function') renderDashboardAIEnhancements(proj, m); } catch (e) { console.error('Error renderDashboardAIEnhancements:', e); }
+  try { if (typeof syncCopilotProjectContext === 'function') syncCopilotProjectContext(proj, m); } catch (e) { console.error('Error syncCopilotProjectContext:', e); }
   try { renderGlobalGlossarySection(); } catch (e) { console.error('Error renderGlobalGlossarySection:', e); }
   setTimeout(() => {
     enhanceGlossaryTerms();
@@ -11873,7 +11953,7 @@ Balas HANYA format JSON valid tanpa tanda kutip markdown (\`\`\`json) atau teks 
       text: promptText
     });
 
-    const modelsToTry = ['gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.8-flash'];
+    const modelsToTry = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.5-flash', 'gemini-flash-lite-latest'];
     let lastError = null;
     let rawText = '';
 

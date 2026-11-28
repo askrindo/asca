@@ -7,7 +7,7 @@
   <link rel="icon" type="image/png" href="favicon.png" />
   <link rel="shortcut icon" href="favicon.ico" />
   <link rel="apple-touch-icon" href="favicon.png" />
-  <link rel="stylesheet" href="styles.css?v=1793775000" />
+  <link rel="stylesheet" href="styles.css?v=1794500000" />
   <style id="login-critical-styles">
     /* Anti-Cache Guarantee for Enterprise Login Interface */
     .login-screen {
@@ -151,9 +151,9 @@
       <div class="brand-titles">
         <h1>
           <span>Askrindo Smart Credit Analysis (ASCA)</span>
-          <span class="app-version-badge" id="appVersionBadge" title="ASCA - Versi 1.0 (Produksi)">
+          <span class="app-version-badge" id="appVersionBadge" title="ASCA 2.0 - Live Cognitive AI Credit Engine">
             <span class="app-version-dot" aria-hidden="true"></span>
-            <span>Versi 1.0</span>
+            <span>Versi 2.0 AI</span>
           </span>
         </h1>
         <p>Platform Analisa Kredit berbasis Artificial Intelligence dengan Metode DCC-SWCM</p>
@@ -299,19 +299,29 @@
                 <div id="bannerOptimalLimit" class="case-optimal-limit">Rekomendasi Coverage: -</div>
               </div>
             </div>
-            <button type="button" class="btn btn-primary btn-save-analysis-global" id="btnSaveAnalysisGlobal" onclick="saveCurrentAnalysisGlobal()" title="Simpan seluruh berkas analisa ini ke Database Cloud">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
-              <span>Simpan</span>
-            </button>
+            <div style="display:flex; flex-direction:column; gap:0.35rem; justify-content:center; flex-shrink:0;">
+              <button type="button" class="btn-ai-glow btn-banner-ai" id="btnRunAiBanner" onclick="switchTab('tab-ai-intel'); runRealAIUnderwritingAnalysis(false);" title="Buka & Jalankan Deep Cognitive AI Credit Analysis berbasis data riil">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z"/></svg>
+                <span>Analisa AI</span>
+              </button>
+              <button type="button" class="btn btn-primary btn-save-analysis-global" id="btnSaveAnalysisGlobal" onclick="saveCurrentAnalysisGlobal()" title="Simpan seluruh berkas analisa ini ke Database Cloud" style="min-height:34px; padding:0.38rem 0.95rem;">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+                <span>Simpan</span>
+              </button>
+            </div>
           </div>
         </div>
 
       <!-- NAVIGATION TABS -->
       <nav class="nav-tabs no-print">
-        <button class="tab-btn active" data-tab="tab-dashboard" onclick="switchTab('tab-dashboard')" title="Executive Dashboard Portfolio & Debitur">
+        <button class="tab-btn active" data-tab="tab-dashboard" onclick="switchTab('tab-dashboard')" title="Executive Dashboard Portfolio &amp; Debitur">
           Dashboard
         </button>
-        <button class="tab-btn" data-tab="tab-input" onclick="switchTab('tab-input')" title="Input Parameter & Neraca Keuangan">
+        <button class="tab-btn tab-btn-ai" data-tab="tab-ai-intel" onclick="switchTab('tab-ai-intel')" title="Pusat Intelijen AI (Live Gemini Underwriting, Altman Z'', Forensik Beneish &amp; Aktuaria Expected Loss)">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" style="vertical-align:-1px; margin-right:3px;"><path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z"/></svg>
+          AI Intelligence
+        </button>
+        <button class="tab-btn" data-tab="tab-input" onclick="switchTab('tab-input')" title="Input Parameter &amp; Neraca Keuangan">
           Input Data
         </button>
         <button class="tab-btn" data-tab="tab-ratios" onclick="switchTab('tab-ratios')" title="Analisis Rasio Keuangan & Standar RAC Askrindo">
@@ -352,7 +362,10 @@
       <section id="tab-dashboard" class="tab-pane active">
         <div id="dashboardEmptyState" style="display:none;"></div>
         <div id="dashboardActiveState">
-        <div class="grid-4" style="margin-bottom:0.6rem;">
+        <!-- LIVE AI EXECUTIVE PULSE BAR -->
+        <div id="dashboardAIPulseSlot" style="margin-bottom:0.65rem;"></div>
+
+        <div class="grid-4" style="margin-bottom:0.65rem;">
           <div class="kpi-card" id="kpiCardCCC">
             <div class="kpi-label">Cash Conversion Cycle (Aktual vs Data Bank)</div>
             <div class="kpi-value" id="kpiCCCActual">0 Hari</div>
@@ -390,6 +403,9 @@
           </div>
         </div>
 
+        <!-- INTERACTIVE SVG VISUAL ANALYTICS ROW (RADAR, WATERFALL, RISK GAUGE) -->
+        <div id="dashboardVisualChartsSlot" style="margin-bottom:0.65rem;"></div>
+
         <div class="grid-2">
           <div>
             <div class="card">
@@ -425,6 +441,13 @@
           </div>
         </div>
         </div>
+      </section>
+
+      <!-- ========================================================= -->
+      <!-- TAB 1B: AI INTELLIGENCE COMMAND CENTER (LIVE GEMINI + FORENSIC LAB) -->
+      <!-- ========================================================= -->
+      <section id="tab-ai-intel" class="tab-pane">
+        <div id="aiIntelligenceMenuContainer"></div>
       </section>
 
       <!-- ========================================================= -->
@@ -1615,11 +1638,17 @@
         </div>
       </section>
 
-      <!-- Tombol Mengambang (Floating Quick Button) Akses Glosarium Kapan Saja -->
-      <button type="button" class="btn-floating-glossary no-print" onclick="scrollToGlossarySection()" title="Buka Kamus Singkatan &amp; Panduan Istilah Keuangan (GPM, DSCR, DOI, dll)">
-        <span style="font-size:1.1rem; line-height:1;">📖</span>
-        <span>Kamus Singkatan</span>
-      </button>
+      <!-- Floating Action Dock: AI Copilot + Kamus Singkatan -->
+      <div class="floating-dock no-print">
+        <button type="button" class="btn-floating-copilot" onclick="openAICopilot()" title="Diskusi interaktif dengan ASCA AI Copilot mengenai data debitur aktif">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z"/></svg>
+          <span>ASCA AI Copilot</span>
+        </button>
+        <button type="button" class="btn-floating-glossary" onclick="scrollToGlossarySection()" title="Buka Kamus Singkatan &amp; Panduan Istilah Keuangan (GPM, DSCR, DOI, dll)">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+          <span>Kamus</span>
+        </button>
+      </div>
 
       </div><!-- /#projectWorkspaceView -->
     </main>
@@ -1970,6 +1999,25 @@
             </button>
           </div>
         </form>
+
+        <!-- KONFIGURASI ENGINE AI GEMINI -->
+        <div style="margin-top:1rem; padding-top:0.9rem; border-top:1.5px dashed #cbd5e1;">
+          <div style="font-weight:800; font-size:0.78rem; color:#0a2540; margin-bottom:4px; display:flex; align-items:center; gap:6px;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#0284c7" stroke-width="2.2"><path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z"/></svg>
+            <span>Konfigurasi Google Gemini AI Engine (Opsional)</span>
+          </div>
+          <div style="font-size:0.68rem; color:#64748b; margin-bottom:6px; line-height:1.4;">
+            ASCA sudah dilengkapi Built-In API Key aktif. Kosongkan untuk memakai key bawaan, atau masukkan Gemini API Key pribadi Anda.
+          </div>
+          <div style="display:flex; gap:6px; margin-bottom:6px;">
+            <input type="password" id="inp_customGeminiApiKey" class="form-control" placeholder="Opsional: Masukkan Gemini API Key pribadi..." style="font-size:0.74rem; flex:1;" />
+            <button type="button" class="btn btn-outline btn-sm" onclick="saveCustomGeminiApiKey()" style="font-weight:700;">Simpan Key</button>
+          </div>
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary btn-xs" onclick="testGeminiAIConnection()" style="font-weight:700;">Tes Koneksi Live AI</button>
+            <span id="geminiKeyStatusMsg" style="font-size:0.68rem; color:#475569;">Engine default aktif</span>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -2901,6 +2949,38 @@
 
   <div class="toast-container" id="toastContainer"></div>
 
-  <script charset="UTF-8" src="app.js?v=1793778000"></script>
+  <!-- SLIDE-OVER DRAWER: ASCA LIVE AI UNDERWRITING COPILOT -->
+  <div id="aiCopilotBackdrop" class="ai-copilot-backdrop no-print" onclick="closeAICopilot()"></div>
+  <aside id="aiCopilotDrawer" class="ai-copilot-drawer no-print" aria-label="ASCA AI Credit Copilot">
+    <div class="ai-copilot-header">
+      <div style="min-width:0;">
+        <div style="display:flex; align-items:center; gap:7px; font-weight:900; font-size:0.94rem; color:#ffffff;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2.3"><path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z"/></svg>
+          <span>ASCA AI Credit Copilot</span>
+        </div>
+        <div id="aiCopilotContextBadge" style="font-size:0.69rem; color:#bae6fd; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+          Terhubung dengan data kasus aktif
+        </div>
+      </div>
+      <div style="display:flex; gap:6px; align-items:center; flex-shrink:0;">
+        <button type="button" onclick="clearAICopilotHistory()" title="Bersihkan Riwayat Chat" style="background:rgba(255,255,255,0.14); border:1px solid rgba(255,255,255,0.28); color:#e2e8f0; border-radius:6px; font-size:0.66rem; font-weight:700; padding:4px 8px; cursor:pointer;">Reset</button>
+        <button type="button" onclick="closeAICopilot()" title="Tutup (Esc)" style="background:rgba(255,255,255,0.16); border:1px solid rgba(255,255,255,0.3); color:#ffffff; width:30px; height:30px; border-radius:6px; font-size:1.25rem; line-height:1; cursor:pointer;">&times;</button>
+      </div>
+    </div>
+
+    <div id="aiCopilotQuickChips" class="ai-copilot-chips"></div>
+
+    <div id="aiCopilotMessages" class="ai-copilot-messages"></div>
+
+    <form class="ai-copilot-inputbar" onsubmit="event.preventDefault(); sendAICopilotMessage();">
+      <input type="text" id="aiCopilotInput" class="form-control" placeholder="Tanyakan analisa, simulasi what-if, atau draft surat ke bank..." autocomplete="off" style="flex:1; font-size:0.8rem; border-radius:8px; padding:0.5rem 0.75rem;" />
+      <button type="submit" class="btn-ai-glow" style="padding:0.5rem 0.85rem; border-radius:8px;" title="Kirim Pertanyaan ke Gemini AI">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+      </button>
+    </form>
+  </aside>
+
+  <script charset="UTF-8" src="app.js?v=1794500000"></script>
+  <script charset="UTF-8" src="ai-engine.js?v=1794500000"></script>
 </body>
 </html>

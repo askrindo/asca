@@ -1,0 +1,1847 @@
+/* ============================================================================
+ * ASCA 2.0 - REAL AI COGNITIVE UNDERWRITING & QUANTITATIVE FORENSIC ENGINE
+ * PT Asuransi Kredit Indonesia (Persero)
+ * 100% Data-Driven | Live Google Gemini LLM | Altman Z'' | Beneish | DuPont | Actuarial EL
+ * ============================================================================ */
+
+const ASCA_AI_MODELS = [
+  'gemini-3.5-flash-lite',
+  'gemini-3.1-flash-lite',
+  'gemini-3.5-flash',
+  'gemini-flash-lite-latest'
+];
+
+let aiAnalysisInFlight = false;
+let aiCopilotInFlight = false;
+let aiCopilotOpen = false;
+let aiCopilotHistories = {}; // keyed by proj.id
+let aiDealSimState = {}; // keyed by proj.id: { covPct, ijpPct, collateralHaircut }
+let currentHubFilter = 'ALL';
+
+// ============================================================================
+// 1. PURE ASCII INLINE SVG ICON HELPERS (ZERO MOJIBAKE GUARANTEE)
+// ============================================================================
+const AI_ICONS = {
+  sparkle: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z"/><path d="M19 3v4M21 5h-4M5 17v4M7 19H3"/></svg>',
+  brain: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8L12 2z"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/></svg>',
+  shield: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
+  alert: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
+  check: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>',
+  refresh: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M23 4v6h-6M1 20v-6h6M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>',
+  chat: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
+  send: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>',
+  copy: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+  target: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>',
+  search: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>',
+  chart: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>',
+  sliders: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>'
+};
+
+function escapeHtmlSafe(str) {
+  return String(str == null ? '' : str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function renderSimpleMarkdown(md) {
+  if (!md) return '';
+  let s = escapeHtmlSafe(md);
+  // Bold **text**
+  s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  // Italic *text*
+  s = s.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
+  // Inline code
+  s = s.replace(/`([^`]+)`/g, '<code style="background:#f1f5f9; padding:1px 4px; border-radius:3px; font-size:0.78em;">$1</code>');
+  // Headings ### / ##
+  s = s.replace(/^### (.+)$/gm, '<div style="font-weight:800; color:#0a2540; margin:0.55rem 0 0.2rem; font-size:0.82rem;">$1</div>');
+  s = s.replace(/^## (.+)$/gm, '<div style="font-weight:800; color:#005691; margin:0.65rem 0 0.25rem; font-size:0.86rem; border-bottom:1px solid #e2e8f0; padding-bottom:2px;">$1</div>');
+  // Bullet points
+  s = s.replace(/^\s*[-*]\s+(.+)$/gm, '<div style="display:flex; gap:6px; margin:2px 0; padding-left:4px;"><span style="color:#0284c7; font-weight:800;">&bull;</span><span>$1</span></div>');
+  // Numbered lists
+  s = s.replace(/^\s*(\d+)\.\s+(.+)$/gm, '<div style="display:flex; gap:6px; margin:2px 0; padding-left:4px;"><span style="color:#0a2540; font-weight:800; min-width:16px;">$1.</span><span>$2</span></div>');
+  // Line breaks
+  s = s.replace(/\n\n/g, '<div style="height:6px;"></div>');
+  s = s.replace(/\n/g, '<br/>');
+  return s;
+}
+
+// ============================================================================
+// 2. DATA FINGERPRINT HASH (DETECTS REAL-TIME INPUT CHANGES)
+// ============================================================================
+function computeProjectDataFingerprint(proj) {
+  if (!proj) return '';
+  const payload = JSON.stringify({
+    c: proj.companyName, s: proj.sector, ct: proj.city, e: proj.estYear,
+    b: proj.bankName, f: proj.facilityType, p: proj.requestedPlafond,
+    u: proj.usdAmount, fx: proj.fxRate, st: proj.scfTenorDays, kt: proj.kmkTenorDays,
+    ir: proj.interestRate, pm: proj.procurementMethod, bd: proj.businessDesc,
+    cd: [proj.claimedDOR, proj.claimedDOI, proj.claimedDOP],
+    f22: proj.fin22, f23: proj.fin23,
+    au: proj.auditStatus, as: proj.associationStatus, an: proj.associationName,
+    sp: proj.sippStatus, nn: proj.negativeNews, sl: proj.slikStatus,
+    ov: proj.fiveCOverrides, rov: proj.ratioOverrides,
+    col: [proj.collateralPrimaryVal, proj.collateralAdditionalVal, proj.collateralAdditionalLiquidationVal]
+  });
+  let hash = 5381;
+  for (let i = 0; i < payload.length; i++) {
+    hash = ((hash << 5) + hash) ^ payload.charCodeAt(i);
+  }
+  return 'fp-' + (hash >>> 0).toString(16);
+}
+
+// ============================================================================
+// 3. QUANTITATIVE FORENSIC & ACTUARIAL SUITE (100% REAL MATH, ZERO HARDCODE)
+// ============================================================================
+function mapAltmanZToBondRating(z) {
+  if (z >= 8.15) return 'AAA';
+  if (z >= 7.60) return 'AA+';
+  if (z >= 7.30) return 'AA';
+  if (z >= 7.00) return 'AA-';
+  if (z >= 6.85) return 'A+';
+  if (z >= 6.65) return 'A';
+  if (z >= 6.40) return 'A-';
+  if (z >= 6.25) return 'BBB+';
+  if (z >= 5.85) return 'BBB';
+  if (z >= 5.65) return 'BBB-';
+  if (z >= 5.25) return 'BB+';
+  if (z >= 4.95) return 'BB';
+  if (z >= 4.75) return 'BB-';
+  if (z >= 4.50) return 'B+';
+  if (z >= 4.15) return 'B';
+  if (z >= 3.75) return 'B-';
+  if (z >= 3.20) return 'CCC+';
+  if (z >= 2.50) return 'CCC';
+  if (z >= 1.75) return 'CCC-';
+  return 'D';
+}
+
+function parseIjpMidpoint(ijpStr, score) {
+  if (typeof ijpStr === 'string') {
+    const matches = ijpStr.match(/(\d+[.,]?\d*)\s*%/g);
+    if (matches && matches.length > 0) {
+      const nums = matches.map(x => parseFloat(x.replace('%', '').replace(',', '.'))).filter(n => !isNaN(n));
+      if (nums.length === 1) return nums[0];
+      if (nums.length >= 2) return (nums[0] + nums[1]) / 2;
+    }
+  }
+  if (score > 85) return 1.15;
+  if (score > 75) return 1.50;
+  if (score > 60) return 2.40;
+  if (score > 45) return 3.85;
+  return 4.75;
+}
+
+function computeForensicQuantSuite(proj, m) {
+  if (!proj || !m || !m.hasFinancials) return null;
+
+  const f22 = proj.fin22 || {};
+  const f23 = proj.fin23 || {};
+
+  // --- A. ALTMAN Z''-SCORE (EMERGING MARKET CORPORATE MODEL) ---
+  const calcZ = (ta, nwc, retTotal, ebit, eq, tl) => {
+    if (!ta || ta <= 0) return { z: 0, x1: 0, x2: 0, x3: 0, x4: 0 };
+    const x1 = nwc / ta;
+    const x2 = retTotal / ta;
+    const x3 = ebit / ta;
+    const x4 = tl > 0 ? Math.min(8.0, Math.max(-5.0, eq / tl)) : 8.0;
+    const z = 3.25 + (6.56 * x1) + (3.26 * x2) + (6.72 * x3) + (1.05 * x4);
+    return { z, x1, x2, x3, x4 };
+  };
+
+  const ret22 = (f22.retEarn || 0) + (f22.re || 0);
+  const ret23 = (f23.retEarn || 0) + (f23.re || 0);
+  const zObj22 = calcZ(m.ta22, m.nwc22, ret22, m.ebit22, m.eq22, m.tl22);
+  const zObj23 = calcZ(m.ta23, m.nwc23, ret23, m.ebit23, m.eq23, m.tl23);
+  const zDelta = zObj23.z - zObj22.z;
+
+  let zZone = 'DISTRESS';
+  let zZoneLabel = 'Distress Zone (Risiko Kepailitan Tinggi)';
+  let zColor = '#dc2626';
+  let zBg = '#fef2f2';
+  if (zObj23.z >= 5.85) {
+    zZone = 'SAFE';
+    zZoneLabel = 'Safe Zone (Sehat / Investment Grade)';
+    zColor = '#15803d';
+    zBg = '#f0fdf4';
+  } else if (zObj23.z >= 4.15) {
+    zZone = 'GREY';
+    zZoneLabel = 'Grey Zone (Waspada / Moderat)';
+    zColor = '#b45309';
+    zBg = '#fffbeb';
+  }
+  const bondRatingEq = mapAltmanZToBondRating(zObj23.z);
+
+  // --- B. DUPONT 3-FACTOR ROE DECOMPOSITION ---
+  const at22 = m.ta22 > 0 ? (f22.rev || 0) / m.ta22 : 0;
+  const at23 = m.ta23 > 0 ? (f23.rev || 0) / m.ta23 : 0;
+  const em22 = m.eq22 > 0 ? m.ta22 / m.eq22 : 0;
+  const em23 = m.eq23 > 0 ? m.ta23 / m.eq23 : 0;
+  let dupontDriver = 'Seimbang antara Profitabilitas & Efisiensi Aset';
+  if (m.npm23 < 0) {
+    dupontDriver = 'Tergerus Kerugian Operasional (NPM Negatif)';
+  } else if (em23 > 3.5 && m.npm23 < 5) {
+    dupontDriver = 'Didominasi Leverage Utang Tinggi (Equity Multiplier > 3,5x)';
+  } else if (at23 >= 1.2) {
+    dupontDriver = 'Didorong Perputaran Aset Tinggi (Efficiency-Led)';
+  } else if (m.npm23 >= 8) {
+    dupontDriver = 'Didorong Marjin Laba Bersih Kuat (Margin-Led)';
+  }
+
+  // --- C. BENEISH-INSPIRED FORENSIC EARNINGS & WINDOW-DRESSING DETECTOR ---
+  const dsri = (m.dor22_365 > 5 && m.dor23_365 > 0) ? (m.dor23_365 / m.dor22_365) : 1.0;
+  const gmi = (m.gpm22 > 1 && m.gpm23 > 1) ? (m.gpm22 / m.gpm23) : (m.gpm23 < m.gpm22 ? 1.35 : 1.0);
+  const lvgi = (m.dar22 > 5 && m.dar23 > 0) ? (m.dar23 / m.dar22) : 1.0;
+  const invRev22 = (f22.rev || 0) > 0 ? (f22.inv || 0) / f22.rev : 0;
+  const invRev23 = (f23.rev || 0) > 0 ? (f23.inv || 0) / f23.rev : 0;
+  const isi = invRev22 > 0.01 ? invRev23 / invRev22 : 1.0;
+
+  // Proxy Operating Cash Flow (EAT + Est Depr - Delta OWC)
+  const deltaOwc = m.owc23 - m.owc22;
+  const proxyOcf = m.eat23 + ((f23.fa || 0) * 0.05) - deltaOwc;
+  const accrualRatio = m.ta23 > 0 ? ((m.eat23 - proxyOcf) / m.ta23) * 100 : 0;
+
+  const forensicFlags = [];
+  let integrityScore = 100;
+
+  if (dsri > 1.25) {
+    integrityScore -= 18;
+    forensicFlags.push({
+      code: 'DSRI',
+      severity: 'HIGH',
+      title: `Lonjakan Rasio Piutang vs Penjualan (DSRI ${dsri.toFixed(2)}x)`,
+      detail: `DOR melonjak dari ${m.dor22_365.toFixed(1)} hr menjadi ${m.dor23_365.toFixed(1)} hr. Potensi pelonggaran kredit agresif, piutang macet tak disisihkan, atau pengakuan pendapatan terlalu dini.`
+    });
+  }
+  if (gmi > 1.15 || m.gpm23 < 0) {
+    integrityScore -= (m.gpm23 < 0 ? 28 : 14);
+    forensicFlags.push({
+      code: 'GMI',
+      severity: m.gpm23 < 0 ? 'CRITICAL' : 'HIGH',
+      title: m.gpm23 < 0
+        ? `Anomali HPP Melampaui Penjualan (GPM ${m.gpm23.toFixed(2)}%)`
+        : `Penurunan Marjin Kotor Signifikan (GMI ${gmi.toFixed(2)}x)`,
+      detail: `Marjin kotor berubah dari ${m.gpm22.toFixed(2)}% (${m.yr1}) ke ${m.gpm23.toFixed(2)}% (${m.yr2}). Wajib audit komposisi HPP, transfer pricing, atau penurunan daya saing harga.`
+    });
+  }
+  if (Math.abs(m.diffDOI) > 25 || Math.abs(m.diffCCC) > 30) {
+    integrityScore -= 20;
+    forensicFlags.push({
+      code: 'DATA-GAP',
+      severity: 'CRITICAL',
+      title: `Inkonsistensi Material Data Bank vs Laporan Keuangan Audited`,
+      detail: `Klaim Bank: DOI ${proj.claimedDOI} hr / CCC ${m.claimedCCC} hr vs Aktual Audited: DOI ${m.doi23_365.toFixed(1)} hr / CCC ${m.ccc23.toFixed(1)} hr (Selisih CCC ${m.diffCCC >= 0 ? '+' : ''}${m.diffCCC.toFixed(1)} hr).`
+    });
+  }
+  if (isi > 1.25 && m.doi23_365 > 90) {
+    integrityScore -= 14;
+    forensicFlags.push({
+      code: 'INV-BLOAT',
+      severity: 'HIGH',
+      title: `Penumpukan Persediaan Relatif Terhadap Penjualan (Indeks ${isi.toFixed(2)}x)`,
+      detail: `Persediaan (${fmtRp(f23.inv || 0, true)}) menyerap ${m.invToCA23.toFixed(1)}% dari total Aset Lancar. Risiko stok slow-moving/usang atau valuasi stok berlebih.`
+    });
+  }
+  if (lvgi > 1.15 || (m.stDebtGrowth > 40 && m.eat23 <= 0)) {
+    integrityScore -= 16;
+    forensicFlags.push({
+      code: 'EVERGREEN',
+      severity: m.stDebtGrowth > 80 ? 'CRITICAL' : 'HIGH',
+      title: `Indikasi Pembiayaan Defisit via Utang Jangka Pendek (LVGI ${lvgi.toFixed(2)}x, Utang +${m.stDebtGrowth.toFixed(0)}%)`,
+      detail: `Utang jangka pendek naik dari ${fmtRp(f22.stDebt || 0, true)} menjadi ${fmtRp(f23.stDebt || 0, true)} sementara profitabilitas tertekan. Risiko debt-rollover / evergreening.`
+    });
+  }
+  if (accrualRatio > 10 && m.eat23 > 0) {
+    integrityScore -= 12;
+    forensicFlags.push({
+      code: 'ACCRUAL',
+      severity: 'MODERATE',
+      title: `Kualitas Laba Akrual Rendah (Rasio Akrual +${accrualRatio.toFixed(1)}% Aset)`,
+      detail: `Laba akuntansi (${fmtRp(m.eat23, true)}) jauh lebih tinggi daripada estimasi kas operasional riil (${fmtRp(proxyOcf, true)}) karena tersedot penambahan modal kerja.`
+    });
+  }
+  if ((proj.auditStatus || '').toLowerCase() === 'unaudited' || (proj.auditStatus || '').toLowerCase() === 'inhouse') {
+    integrityScore -= 10;
+    forensicFlags.push({
+      code: 'AUDIT',
+      severity: 'MODERATE',
+      title: 'Laporan Keuangan Belum Diaudit KAP Independen (In-House)',
+      detail: 'Tingkat keandalan angka neraca dan laba rugi lebih rendah. Disarankan verifikasi silang terhadap mutasi rekening koran 6-12 bulan terakhir dan SPT Tahunan.'
+    });
+  }
+  integrityScore = Math.max(5, Math.min(100, integrityScore));
+
+  // --- D. BASEL CREDIT INSURANCE ACTUARIAL EXPECTED LOSS (PD, LGD, EAD, EL) ---
+  // Calibrated PD from Composite Score & Altman Z''
+  let basePdPct = 1.0;
+  if (m.score >= 90) basePdPct = 0.35;
+  else if (m.score >= 80) basePdPct = 0.85;
+  else if (m.score >= 70) basePdPct = 1.90;
+  else if (m.score >= 60) basePdPct = 3.80;
+  else if (m.score >= 50) basePdPct = 7.20;
+  else if (m.score >= 35) basePdPct = 14.50;
+  else basePdPct = 26.00;
+
+  if (zObj23.z < 2.5) basePdPct = Math.min(42, basePdPct * 1.35);
+  else if (zObj23.z > 6.5) basePdPct = Math.max(0.25, basePdPct * 0.78);
+  if (proj.associationStatus === 'blacklisted') basePdPct = 45.0;
+
+  const plafond = proj.requestedPlafond || 0;
+  const defaultCovPct = m.recCoveragePct || (m.isLayak ? 70 : (m.isInitialReject ? 55 : 60));
+  const defaultIjpPct = parseIjpMidpoint(m.ijpRate, m.score);
+
+  const sim = aiDealSimState[proj.id] || {
+    covPct: defaultCovPct,
+    ijpPct: defaultIjpPct,
+    collateralHaircut: 35 // % liquidation haircut on Fixed Assets
+  };
+
+  const computeActuarial = (covPct, ijpPct, colHaircutPct) => {
+    const ead = plafond * (covPct / 100);
+    const faVal = (typeof proj.collateralAdditionalVal === 'number' && proj.collateralAdditionalVal > 0)
+      ? proj.collateralAdditionalVal
+      : (f23.fa || 0);
+    const liqVal = (typeof proj.collateralAdditionalLiquidationVal === 'number' && proj.collateralAdditionalLiquidationVal > 0)
+      ? proj.collateralAdditionalLiquidationVal
+      : faVal * (1 - (colHaircutPct / 100));
+    const invRec = (f23.inv || 0) * 0.25; // distressed inventory liquidation 25%
+    // Proportional subrogation recovery attributable to Askrindo's exposure
+    const totalDebtPool = Math.max(plafond, (f23.stDebt || 0) + plafond);
+    const proRataRecovery = totalDebtPool > 0 ? ((liqVal + invRec) * (ead / totalDebtPool)) : 0;
+    const recoveryRate = ead > 0 ? Math.min(0.75, Math.max(0.08, proRataRecovery / ead)) : 0.25;
+    const lgdPct = (1 - recoveryRate) * 100;
+    const elNominal = ead * (basePdPct / 100) * (lgdPct / 100);
+    const ijpRevenue = ead * (ijpPct / 100);
+    const technicalMargin = ijpRevenue - elNominal;
+    const lossRatioPct = ijpRevenue > 0 ? (elNominal / ijpRevenue) * 100 : 999;
+    const breakEvenIjpPct = (basePdPct / 100) * (lgdPct / 100) * 100 * 1.35; // 35% opex/capital loading
+    return {
+      covPct, ijpPct, colHaircutPct,
+      pdPct: basePdPct,
+      lgdPct,
+      recoveryRatePct: recoveryRate * 100,
+      ead,
+      elNominal,
+      ijpRevenue,
+      technicalMargin,
+      lossRatioPct,
+      breakEvenIjpPct,
+      isPricingAdequate: ijpPct >= breakEvenIjpPct
+    };
+  };
+
+  const actuarial = computeActuarial(sim.covPct, sim.ijpPct, sim.collateralHaircut);
+
+  return {
+    altman: {
+      z22: zObj22.z,
+      z23: zObj23.z,
+      delta: zDelta,
+      x1: zObj23.x1, x2: zObj23.x2, x3: zObj23.x3, x4: zObj23.x4,
+      zone: zZone,
+      zoneLabel: zZoneLabel,
+      color: zColor,
+      bg: zBg,
+      bondRatingEq
+    },
+    dupont: {
+      npm22: m.npm22, npm23: m.npm23,
+      at22, at23,
+      em22, em23,
+      roe22: m.roe22, roe23: m.roe23,
+      driver: dupontDriver
+    },
+    forensic: {
+      integrityScore,
+      dsri, gmi, lvgi, isi,
+      proxyOcf, accrualRatio,
+      flags: forensicFlags
+    },
+    actuarial,
+    computeActuarial
+  };
+}
+
+// ============================================================================
+// 4. COMPLETE REAL DEBTOR DOSSIER BUILDER FOR LIVE GEMINI LLM
+// ============================================================================
+function buildCompleteDebtorDossier(proj, m, q) {
+  const f22 = proj.fin22 || {};
+  const f23 = proj.fin23 || {};
+  const fiveC = m.fiveC || {};
+  const cf = m.cfProj || {};
+  const negNews = (proj.googleNewsItems || []).filter(n => n.status === 'negative').map(n => n.title);
+
+  return {
+    profil_debitur: {
+      nama: proj.companyName,
+      domisili: proj.city,
+      sektor_usaha: proj.sector,
+      tahun_berdiri: proj.estYear,
+      usia_usaha_tahun: fiveC.businessAge,
+      deskripsi_bisnis: proj.businessDesc,
+      metode_pengadaan: proj.procurementMethod,
+      bank_mitra: proj.bankName,
+      jenis_fasilitas: proj.facilityType,
+      plafond_diajukan_rp: proj.requestedPlafond,
+      eksposur_valas_usd: proj.usdAmount || 0,
+      kurs_rp: proj.fxRate || 0,
+      tenor_utama_hari: m.scfTenor,
+      tenor_kmk_backup_hari: m.kmkTenor,
+      jangka_waktu_pk_bulan: proj.pkMonths,
+      suku_bunga_persen: proj.interestRate,
+      status_audit_lapkeu: proj.auditStatus,
+      kap_auditor: proj.auditorKapName || '-',
+      opini_audit: proj.auditorOpinion || '-'
+    },
+    karakter_legal_screening: {
+      slik_ojk: fiveC.slikStatus,
+      asosiasi_usaha: `${fiveC.associationName || proj.associationName} (${fiveC.associationStatusText || proj.associationStatus})`,
+      no_kta: proj.associationMemberNo || '-',
+      sipp_pengadilan: fiveC.sippStatus,
+      berita_negatif_media: proj.negativeNews,
+      judul_berita_negatif: negNews.slice(0, 5)
+    },
+    laporan_keuangan_ringkas: {
+      tahun_1: m.yr1,
+      tahun_2: m.yr2,
+      penjualan_y1_y2: [f22.rev || 0, f23.rev || 0],
+      pertumbuhan_penjualan_persen: Number(m.revGrowth.toFixed(2)),
+      hpp_cogs_y1_y2: [f22.cogs || 0, f23.cogs || 0],
+      laba_kotor_y1_y2: [m.gp22, m.gp23],
+      gpm_persen_y1_y2: [Number(m.gpm22.toFixed(2)), Number(m.gpm23.toFixed(2))],
+      opex_y1_y2: [f22.opex || 0, f23.opex || 0],
+      ebit_y1_y2: [m.ebit22, m.ebit23],
+      laba_bersih_eat_y1_y2: [m.eat22, m.eat23],
+      npm_persen_y1_y2: [Number(m.npm22.toFixed(2)), Number(m.npm23.toFixed(2))],
+      kas_bank_y1_y2: [f22.cash || 0, f23.cash || 0],
+      piutang_usaha_y1_y2: [f22.ar || 0, f23.ar || 0],
+      persediaan_y1_y2: [f22.inv || 0, f23.inv || 0],
+      aset_lancar_y1_y2: [m.ca22, m.ca23],
+      aset_tetap_y1_y2: [f22.fa || 0, f23.fa || 0],
+      total_aset_y1_y2: [m.ta22, m.ta23],
+      utang_dagang_y1_y2: [f22.ap || 0, f23.ap || 0],
+      utang_bank_pendek_y1_y2: [f22.stDebt || 0, f23.stDebt || 0],
+      lonjakan_utang_pendek_persen: Number(m.stDebtGrowth.toFixed(2)),
+      utang_panjang_y1_y2: [f22.ltDebt || 0, f23.ltDebt || 0],
+      total_liabilitas_y1_y2: [m.tl22, m.tl23],
+      modal_disetor_y2: f23.capital || 0,
+      saldo_laba_akumulasi_y2: (f23.retEarn || 0) + (f23.re || 0),
+      total_ekuitas_y1_y2: [m.eq22, m.eq23],
+      erosi_ekuitas_persen: Number(m.reErosionPct23.toFixed(1))
+    },
+    siklus_kas_dan_likuiditas_dcc_cbrt: {
+      klaim_bank_dor_doi_dop_ccc_hari: [proj.claimedDOR, proj.claimedDOI, proj.claimedDOP, m.claimedCCC],
+      aktual_audited_dor_doi_dop_ccc_hari: [
+        Number(m.dor23_365.toFixed(1)),
+        Number(m.doi23_365.toFixed(1)),
+        Number(m.dop23_365.toFixed(1)),
+        Number(m.ccc23.toFixed(1))
+      ],
+      siklus_gross_aktual_hari: Number(m.grossCycle23.toFixed(1)),
+      selisih_tenor_vs_siklus_hari: Number(m.cashGapAtSCFMaturity_Actual.toFixed(1)),
+      kas_terkunci_di_kelebihan_doi_rp: Math.round(m.cashLockedInExcessDOI),
+      target_doi_aman_hari: m.targetSafeDOI,
+      potensi_kas_bebas_jika_doi_aman_rp: Math.round(m.cashReleasedAtSafeDOI),
+      nwc_aktual_rp: m.nwc23,
+      kebutuhan_wc_1_siklus_rp: Math.round(m.wcRequiredPerCycle),
+      nwc_financing_gap_rp: Math.round(m.nwcFinancingGap),
+      daily_gross_cash_burn_rp: Math.round(m.dailyGrossCashBurn),
+      pure_cash_runway_hari: Number(m.pureCashRunwayDays.toFixed(1)),
+      pure_cash_runway_bulan: Number(m.pureCashRunwayMonths.toFixed(2))
+    },
+    rasio_dan_proyeksi: {
+      current_ratio_y2: m.currentRatio23 !== null ? Number(m.currentRatio23.toFixed(2)) : 'Bebas Utang',
+      quick_ratio_y2: m.quickRatio23 !== null ? Number(m.quickRatio23.toFixed(2)) : 'Bebas Utang',
+      der_y2: typeof m.der23 === 'number' ? Number(m.der23.toFixed(2)) : 0,
+      dar_persen_y2: Number(m.dar23.toFixed(1)),
+      roa_persen_y2: Number(m.roa23.toFixed(2)),
+      roe_persen_y2: Number(m.roe23.toFixed(2)),
+      dscr_proyeksi_12_bulan: Number((cf.annualDSCR || 0).toFixed(2)),
+      saldo_kas_terendah_12_bulan_rp: Math.round(cf.lowestCash || 0),
+      min_required_gpm_persen: Number(m.minRequiredGPM.toFixed(1)),
+      plafond_sustainable_baseline_rp: Math.round(m.sustainableLimitBaseline),
+      rekomendasi_tranche_rp: Math.round(m.recommendedTrancheSize)
+    },
+    agunan_dan_scoring_asca: {
+      agunan_pokok: `${fiveC.primaryTypeLabel} (${fmtRp(fiveC.invVal || 0, true)}, ${(fiveC.invRatio || 0).toFixed(0)}% plafond, ${fiveC.primaryBinding})`,
+      agunan_tambahan: `${fiveC.additionalTypeLabel} (${fmtRp(fiveC.faVal || 0, true)}, ${(fiveC.faRatio || 0).toFixed(0)}% plafond, ${fiveC.additionalBinding})`,
+      skor_5c_terpadu: fiveC.totalScore,
+      skor_komposit_dcc_swcm: m.score,
+      rating_akseptasi: m.riskGrade,
+      keputusan_sistem: m.stage1Decision,
+      rekomendasi_coverage_persen: m.recCoveragePct,
+      indikasi_tarif_ijp: m.ijpRate,
+      pilar_terlemah: (m.scoreComponents || []).filter(c => c.lostPts >= c.maxPts * 0.4).map(c => `${c.code} ${c.name} (-${c.lostPts} pts: ${c.actualStr})`)
+    },
+    lab_forensik_dan_aktuaria: q ? {
+      altman_z_score_y1_y2: [Number(q.altman.z22.toFixed(2)), Number(q.altman.z23.toFixed(2))],
+      altman_zona: q.altman.zoneLabel,
+      ekivalen_rating_obligasi: q.altman.bondRatingEq,
+      dupont_driver: q.dupont.driver,
+      forensic_integrity_score: q.forensic.integrityScore,
+      indikator_forensik: { dsri: Number(q.forensic.dsri.toFixed(2)), gmi: Number(q.forensic.gmi.toFixed(2)), lvgi: Number(q.forensic.lvgi.toFixed(2)), isi: Number(q.forensic.isi.toFixed(2)), accrual_pct: Number(q.forensic.accrualRatio.toFixed(1)) },
+      temuan_forensik_kuantitatif: q.forensic.flags.map(f => `[${f.severity}] ${f.title}`),
+      aktuaria_pd_persen: Number(q.actuarial.pdPct.toFixed(2)),
+      aktuaria_lgd_persen: Number(q.actuarial.lgdPct.toFixed(1)),
+      aktuaria_ead_rp: Math.round(q.actuarial.ead),
+      aktuaria_expected_loss_rp: Math.round(q.actuarial.elNominal),
+      aktuaria_estimasi_ijp_rp: Math.round(q.actuarial.ijpRevenue),
+      aktuaria_loss_ratio_persen: Number(q.actuarial.lossRatioPct.toFixed(1)),
+      aktuaria_breakeven_ijp_persen: Number(q.actuarial.breakEvenIjpPct.toFixed(2))
+    } : null,
+    catatan_underwriter: proj.customNotes || ''
+  };
+}
+
+// ============================================================================
+// 5. LIVE GOOGLE GEMINI API CLIENT (MULTI-MODEL RESILIENT CASCADE)
+// ============================================================================
+async function callGeminiAI(contents, options = {}) {
+  const apiKey = typeof getActiveGeminiApiKey === 'function' ? getActiveGeminiApiKey() : '';
+  if (!apiKey) {
+    throw new Error('Gemini API Key belum dikonfigurasi. Silakan masukkan API Key pada menu Pengaturan Akun.');
+  }
+
+  const expectJson = !!options.expectJson;
+  const temperature = typeof options.temperature === 'number' ? options.temperature : (expectJson ? 0.25 : 0.45);
+  const timeoutMs = options.timeoutMs || 28000;
+  const systemInstruction = options.systemInstruction || null;
+
+  let lastError = null;
+  const tStartAll = performance.now();
+
+  for (const modelName of ASCA_AI_MODELS) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      if (typeof options.onModelAttempt === 'function') {
+        options.onModelAttempt(modelName);
+      }
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const bodyObj = {
+        contents,
+        generationConfig: {
+          temperature,
+          maxOutputTokens: options.maxOutputTokens || 4096
+        }
+      };
+      if (expectJson) {
+        bodyObj.generationConfig.response_mime_type = 'application/json';
+      }
+      if (systemInstruction) {
+        bodyObj.systemInstruction = { parts: [{ text: systemInstruction }] };
+      }
+
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(bodyObj),
+        signal: controller.signal
+      });
+      clearTimeout(timer);
+
+      if (!response.ok) {
+        const errText = await response.text();
+        throw new Error(`HTTP ${response.status} (${modelName}): ${errText.slice(0, 220)}`);
+      }
+
+      const data = await response.json();
+      const text = data.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
+      if (!text.trim()) {
+        throw new Error(`Respon kosong dari ${modelName}`);
+      }
+
+      const elapsedMs = Math.round(performance.now() - tStartAll);
+      return { text, modelUsed: modelName, latencyMs: elapsedMs };
+    } catch (err) {
+      clearTimeout(timer);
+      lastError = err;
+      console.warn(`[ASCA AI] Model ${modelName} gagal, mencoba fallback...`, err.message || err);
+    }
+  }
+
+  let msg = lastError?.message || 'Gagal terhubung ke layanan Google Gemini AI.';
+  if (msg.includes('API_KEY_INVALID') || msg.includes('401') || msg.includes('403')) {
+    msg = 'Gemini API Key tidak valid atau dibatasi. Silakan cek / masukkan Gemini API Key Anda di menu Pengaturan Akun.';
+  } else if (msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED')) {
+    msg = 'Kuota permintaan Gemini API sedang penuh sementara. Tunggu beberapa detik atau gunakan API Key pribadi di Pengaturan Akun.';
+  }
+  throw new Error(msg);
+}
+
+// ============================================================================
+// 6. REAL AI DEEP UNDERWRITING SYNTHESIS ENGINE
+// ============================================================================
+async function runRealAIUnderwritingAnalysis(forceRefresh = false) {
+  const proj = getActiveProject();
+  if (!proj) {
+    showToast('Pilih atau buat proyek analisa terlebih dahulu.');
+    return;
+  }
+  const m = computeDCCSWCM(proj);
+  if (!m || !m.hasFinancials) {
+    showToast('Lengkapi data Laporan Keuangan pada tab Input Data sebelum menjalankan Analisa AI.');
+    switchTab('tab-input');
+    return;
+  }
+
+  const fp = computeProjectDataFingerprint(proj);
+  if (!forceRefresh && proj.aiAnalysis && proj.aiAnalysis.fingerprint === fp) {
+    showToast('Analisa AI sudah sinkron dengan data terbaru. Klik "Analisa Ulang" jika ingin regenerasi.');
+    switchTab('tab-ai-intel');
+    return;
+  }
+
+  if (aiAnalysisInFlight) {
+    showToast('Analisa AI sedang berjalan, mohon tunggu beberapa detik...');
+    return;
+  }
+
+  aiAnalysisInFlight = true;
+  const q = computeForensicQuantSuite(proj, m);
+  renderAIIntelligenceTab(proj, m, { loading: true, step: 'Menyusun dossier keuangan, forensik Altman Z\'\', Beneish, & aktuaria...' });
+  renderDashboardAIEnhancements(proj, m);
+
+  try {
+    const dossier = buildCompleteDebtorDossier(proj, m, q);
+    const systemPrompt = `Anda adalah Chief Credit Officer & Senior Principal Underwriter Asuransi Kredit Komersial di PT Asuransi Kredit Indonesia (Persero) / PT Askrindo, dengan spesialisasi analisis laporan keuangan forensik, trade financing, working capital (DCC-SWCM), dan aktuaria penjaminan kredit.
+
+PRINSIP MUTLAK ANALISA:
+1. 100% BERBASIS DATA INPUT RIIL yang diberikan dalam JSON dossier. DILARANG KERAS mengarang angka atau memakai contoh perusahaan/komoditas yang tidak ada di dossier.
+2. Kutip angka-angka eksak dari dossier (dalam format Rupiah / Miliar / Persen / Hari) untuk membuktikan setiap argumen Anda.
+3. Berikan analisa yang SANGAT TAJAM, KRITIS, CERDAS, dan SPESIFIK terhadap sektor usaha (${proj.sector}), domisili (${proj.city}), bank mitra (${proj.bankName}), dan skema fasilitas (${proj.facilityType}).
+4. Identifikasi hubungan sebab-akibat tersembunyi antar pos Neraca, Laba Rugi, Arus Kas, Klaim Bank, Altman Z''-Score, rasio forensik, dan Expected Loss (EL) vs Premi IJP Askrindo.
+5. Gunakan Bahasa Indonesia profesional perbankan & asuransi kredit korporasi yang tajam dan langsung ke pokok permasalahan.`;
+
+    const userPrompt = `Lakukan Deep Cognitive Credit Underwriting Analysis terhadap data riil debitur berikut:
+
+${JSON.stringify(dossier, null, 2)}
+
+Kembalikan HANYA objek JSON valid (tanpa markdown codefence) dengan struktur PERSIS berikut:
+{
+  "executive_headline": "1 kalimat tajam dan memukau yang merangkum inti risiko/kelayakan debitur ini beserta 1-2 angka kunci",
+  "executive_summary": "3-4 kalimat narasi eksekutif mendalam berbasis angka riil debitur, tren 2 tahun, ketahanan kas, dan implikasi penjaminan Askrindo",
+  "ai_verdict": "LAYAK DIJAMIN" atau "PERSETUJUAN BERSYARAT KETAT" atau "TOLAK / RESTRUKTURISASI TOTAL",
+  "ai_risk_posture": "LOW" atau "MODERATE" atau "ELEVATED" atau "CRITICAL",
+  "ai_confidence_pct": angka 75-99,
+  "key_thesis_bullets": [
+    "Poin tesis 1 (wajib sebut angka riil)",
+    "Poin tesis 2 (wajib sebut angka riil)",
+    "Poin tesis 3 (wajib sebut angka riil)",
+    "Poin tesis 4 (wajib sebut angka riil)"
+  ],
+  "forensic_findings": [
+    {
+      "severity": "CRITICAL" atau "HIGH" atau "MODERATE" atau "POSITIVE",
+      "category": "Profitabilitas" atau "Likuiditas & Kas" atau "Siklus Modal Kerja" atau "Forensik Akuntansi" atau "Solvabilitas & Aktuaria" atau "Legal & Karakter",
+      "title": "Judul temuan tajam spesifik kasus ini",
+      "analysis": "Bedah analitis tajam mengutip angka riil dari dossier",
+      "impact": "Dampak langsung terhadap risiko klaim PT Askrindo"
+    }
+  ],
+  "sector_intelligence": {
+    "sector_outlook": "Analisis dinamika sektor usaha aktual debitur di Indonesia dan kecocokannya dengan struktur margin/siklus debitur",
+    "competitive_position": "Evaluasi daya saing & posisi tawar debitur terhadap supplier (DOP) dan buyer (DOR)",
+    "macro_sensitivities": ["Sensitivitas 1 spesifik sektor", "Sensitivitas 2 spesifik sektor", "Sensitivitas 3 spesifik sektor"]
+  },
+  "swot": {
+    "strengths": ["Kekuatan riil 1", "Kekuatan riil 2", "Kekuatan riil 3"],
+    "weaknesses": ["Kelemahan riil 1", "Kelemahan riil 2", "Kelemahan riil 3"],
+    "opportunities": ["Peluang riil 1", "Peluang riil 2"],
+    "threats": ["Ancaman riil 1", "Ancaman riil 2", "Ancaman riil 3"]
+  },
+  "deal_structuring": {
+    "recommended_coverage_pct": angka persen (0-80),
+    "recommended_plafond_strategy": "Strategi plafond, tranching, dan pembagian risiko spesifik dengan bank mitra",
+    "pricing_commentary": "Evaluasi kecukupan indikasi tarif IJP terhadap Expected Loss (EL) & saran negosiasi premi / cash collateral",
+    "conditions_precedent": ["Syarat wajib pra-penerbitan polis 1", "Syarat wajib 2", "Syarat wajib 3", "Syarat wajib 4"],
+    "financial_covenants": [
+      { "metric": "Nama Rasio/Metrik", "threshold": "Target numerik eksak", "rationale": "Alasan spesifik dari angka debitur" }
+    ],
+    "monitoring_protocol": ["Protokol monitoring 1", "Protokol monitoring 2", "Protokol monitoring 3"]
+  },
+  "committee_due_diligence_questions": [
+    {
+      "target": "Debitur" atau "Bank Mitra" atau "Site Visit OTS",
+      "question": "Pertanyaan investigatif tajam yang merujuk langsung anomali angka debitur",
+      "red_flag_if": "Indikator bahaya jika jawaban tidak kredibel"
+    }
+  ],
+  "action_roadmap": [
+    { "phase": "Hari 1-30 (Pra-Akseptasi)", "action": "Langkah konkret", "target_kpi": "Indikator terukur" },
+    { "phase": "Hari 31-60 (Strukturisasi)", "action": "Langkah konkret", "target_kpi": "Indikator terukur" },
+    { "phase": "Hari 61-90 (Monitoring)", "action": "Langkah konkret", "target_kpi": "Indikator terukur" }
+  ],
+  "memo_narrative_formal": "2 paragraf formal Bahasa Indonesia baku (dipisah baris baru) untuk dimasukkan langsung ke Nota Analisa Underwriting Komite PT Askrindo, merangkum kelayakan, temuan forensik kunci, kecukupan premi terhadap Expected Loss, dan rekomendasi struktur penjaminan."
+}
+
+Pastikan forensic_findings berisi 4-6 item, financial_covenants berisi 4-5 item, dan committee_due_diligence_questions berisi 5 item yang sangat tajam dan 100% relevan dengan data debitur ini.`;
+
+    const res = await callGeminiAI(
+      [{ role: 'user', parts: [{ text: userPrompt }] }],
+      {
+        expectJson: true,
+        temperature: 0.25,
+        maxOutputTokens: 4500,
+        systemInstruction: systemPrompt,
+        onModelAttempt: (mdl) => {
+          renderAIIntelligenceTab(proj, m, {
+            loading: true,
+            step: `Menghubungi Neural Credit Engine (${mdl}) untuk membedah data ${proj.companyName}...`
+          });
+        }
+      }
+    );
+
+    let parsed = null;
+    try {
+      parsed = JSON.parse(res.text);
+    } catch (e1) {
+      const cleaned = res.text.replace(/```json/gi, '').replace(/```/g, '').trim();
+      const firstBrace = cleaned.indexOf('{');
+      const lastBrace = cleaned.lastIndexOf('}');
+      if (firstBrace !== -1 && lastBrace > firstBrace) {
+        parsed = JSON.parse(cleaned.slice(firstBrace, lastBrace + 1));
+      } else {
+        throw new Error('Format JSON respon AI tidak valid.');
+      }
+    }
+
+    proj.aiAnalysis = {
+      fingerprint: fp,
+      generatedAt: new Date().toISOString(),
+      modelUsed: res.modelUsed,
+      latencyMs: res.latencyMs,
+      data: parsed
+    };
+
+    saveProjectsToStorage();
+    aiAnalysisInFlight = false;
+
+    renderAIIntelligenceTab(proj, m);
+    renderDashboardAIEnhancements(proj, m);
+    renderCaseStudyQATab(proj, m);
+    renderPrintableReport(proj, m);
+    renderProjectList();
+    showToast(`Analisa AI Mendalam selesai (${res.modelUsed} • ${(res.latencyMs / 1000).toFixed(1)} dtk)!`);
+  } catch (err) {
+    console.error('[ASCA AI] Error:', err);
+    aiAnalysisInFlight = false;
+    renderAIIntelligenceTab(proj, m, { error: err.message || 'Gagal memproses analisa AI.' });
+    renderDashboardAIEnhancements(proj, m);
+    showToast('Gagal menjalankan Analisa AI: ' + (err.message || 'Koneksi terganggu'));
+  }
+}
+
+// ============================================================================
+// 7. SELF-CONTAINED SVG VISUALIZATION GENERATORS (ULTRA CRISP, ZERO CDN)
+// ============================================================================
+function buildPillarRadarSVG(m) {
+  const pillars = m.scorePillars || [];
+  if (pillars.length < 3) return '';
+  const n = pillars.length;
+  const cx = 175, cy = 128, maxR = 76;
+  const shortLabels = ['Rasio Keu', '5C Qual', 'Dynamic CC', 'Stress SWCM', 'NWC & CBRT', 'Solvabilitas', 'Cash Flow'];
+
+  const polar = (i, ratio) => {
+    const angle = (Math.PI * 2 * i / n) - (Math.PI / 2);
+    return [cx + Math.cos(angle) * maxR * ratio, cy + Math.sin(angle) * maxR * ratio];
+  };
+
+  let gridHtml = '';
+  [0.25, 0.5, 0.75, 1.0].forEach((lvl) => {
+    const pts = [];
+    for (let i = 0; i < n; i++) pts.push(polar(i, lvl).map(v => v.toFixed(1)).join(','));
+    gridHtml += `<polygon points="${pts.join(' ')}" fill="${lvl === 1 ? '#f8fafc' : 'none'}" stroke="#cbd5e1" stroke-width="${lvl === 1 ? '1.2' : '0.8'}" stroke-dasharray="${lvl === 1 ? '' : '2,2'}"/>`;
+  });
+
+  let axesHtml = '';
+  let dataPts = [];
+  let dotsHtml = '';
+  let labelsHtml = '';
+
+  pillars.forEach((p, i) => {
+    const ratio = p.maxPts > 0 ? Math.max(0.06, Math.min(1, p.earnedPts / p.maxPts)) : 0.06;
+    const pct = p.maxPts > 0 ? Math.round((p.earnedPts / p.maxPts) * 100) : 0;
+    const [ax, ay] = polar(i, 1.0);
+    axesHtml += `<line x1="${cx}" y1="${cy}" x2="${ax.toFixed(1)}" y2="${ay.toFixed(1)}" stroke="#e2e8f0" stroke-width="0.9"/>`;
+    const [dx, dy] = polar(i, ratio);
+    dataPts.push(`${dx.toFixed(1)},${dy.toFixed(1)}`);
+    const dotColor = pct >= 70 ? '#10b981' : (pct >= 45 ? '#f59e0b' : '#ef4444');
+    dotsHtml += `<circle cx="${dx.toFixed(1)}" cy="${dy.toFixed(1)}" r="4" fill="${dotColor}" stroke="#ffffff" stroke-width="1.5"><title>${p.name}: ${fmtNum(p.earnedPts, 1)} / ${p.maxPts} (${pct}%)</title></circle>`;
+
+    const [lx, ly] = polar(i, 1.24);
+    const anchor = Math.abs(lx - cx) < 12 ? 'middle' : (lx > cx ? 'start' : 'end');
+    const lbl = shortLabels[i] || `P${i + 1}`;
+    labelsHtml += `<text x="${lx.toFixed(1)}" y="${(ly + 2).toFixed(1)}" text-anchor="${anchor}" font-size="9.5" font-weight="700" fill="#1e293b">${lbl}</text>`;
+    labelsHtml += `<text x="${lx.toFixed(1)}" y="${(ly + 12.5).toFixed(1)}" text-anchor="${anchor}" font-size="8.5" font-weight="800" fill="${dotColor}">${pct}%</text>`;
+  });
+
+  return `
+    <svg viewBox="0 0 350 254" style="width:100%; max-width:340px; height:auto; display:block; margin:0 auto;" role="img" aria-label="Radar 7 Pilar DCC-SWCM">
+      <defs>
+        <linearGradient id="ascaRadarFill" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#0284c7" stop-opacity="0.38"/>
+          <stop offset="100%" stop-color="#6366f1" stop-opacity="0.22"/>
+        </linearGradient>
+      </defs>
+      ${gridHtml}
+      ${axesHtml}
+      <polygon points="${dataPts.join(' ')}" fill="url(#ascaRadarFill)" stroke="#0284c7" stroke-width="2.2" stroke-linejoin="round"/>
+      ${dotsHtml}
+      ${labelsHtml}
+    </svg>
+  `;
+}
+
+function buildProfitWaterfallSVG(proj, m) {
+  const f23 = proj.fin23 || {};
+  const rev = f23.rev || 0;
+  const cogs = f23.cogs || 0;
+  const gp = m.gp23 || 0;
+  const opex = f23.opex || 0;
+  const eat = m.eat23 || 0;
+
+  const items = [
+    { label: 'Sales', val: rev, color: '#0284c7' },
+    { label: 'HPP', val: -cogs, color: '#f97316' },
+    { label: 'Laba Kotor', val: gp, color: gp >= 0 ? '#10b981' : '#dc2626' },
+    { label: 'OPEX', val: -opex, color: '#f59e0b' },
+    { label: 'Laba Bersih', val: eat, color: eat >= 0 ? '#059669' : '#b91c1c' }
+  ];
+
+  const maxAbs = Math.max(1, ...items.map(it => Math.abs(it.val)));
+  const zeroY = 120;
+  const maxBarH = 82;
+  const barW = 44;
+  const gap = 16;
+  const startX = 16;
+
+  const barsHtml = items.map((it, idx) => {
+    const x = startX + idx * (barW + gap);
+    const h = Math.max(5, (Math.abs(it.val) / maxAbs) * maxBarH);
+    const y = it.val >= 0 ? zeroY - h : zeroY;
+    const valY = it.val >= 0 ? y - 6 : y + h + 13;
+    const compact = fmtRp(it.val, true).replace('Rp ', '');
+    return `
+      <rect x="${x}" y="${y.toFixed(1)}" width="${barW}" height="${h.toFixed(1)}" rx="4" fill="${it.color}" opacity="0.92">
+        <title>${it.label}: ${fmtRp(it.val)}</title>
+      </rect>
+      <text x="${x + barW / 2}" y="${valY.toFixed(1)}" text-anchor="middle" font-size="8.2" font-weight="800" fill="${it.color}">${compact}</text>
+      <text x="${x + barW / 2}" y="244" text-anchor="middle" font-size="9" font-weight="700" fill="#334155">${it.label}</text>
+    `;
+  }).join('');
+
+  return `
+    <svg viewBox="0 0 316 254" style="width:100%; max-width:330px; height:auto; display:block; margin:0 auto;" role="img" aria-label="Profitability Bridge">
+      <line x1="8" y1="${zeroY}" x2="308" y2="${zeroY}" stroke="#94a3b8" stroke-width="1" stroke-dasharray="3,2"/>
+      ${barsHtml}
+    </svg>
+  `;
+}
+
+function buildRiskGaugeSVG(score, gradeMeta, zScore) {
+  const s = Math.max(0, Math.min(100, score || 0));
+  const cx = 110, cy = 100, r = 76;
+  const arcLen = Math.PI * r; // semi-circle circumference
+  const dashOffset = arcLen * (1 - s / 100);
+  const color = gradeMeta?.color || '#0284c7';
+
+  return `
+    <svg viewBox="0 0 220 128" style="width:100%; max-width:220px; height:auto; display:block; margin:0 auto;">
+      <path d="M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx + r} ${cy}" fill="none" stroke="#e2e8f0" stroke-width="14" stroke-linecap="round"/>
+      <path d="M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx + r} ${cy}" fill="none" stroke="${color}" stroke-width="14" stroke-linecap="round"
+            stroke-dasharray="${arcLen.toFixed(1)}" stroke-dashoffset="${dashOffset.toFixed(1)}"/>
+      <text x="${cx}" y="${cy - 18}" text-anchor="middle" font-size="26" font-weight="900" fill="${color}">${s}</text>
+      <text x="${cx}" y="${cy - 2}" text-anchor="middle" font-size="9.5" font-weight="800" fill="#475569">SKOR DCC-SWCM (${gradeMeta?.grade || '-'})</text>
+      <text x="${cx}" y="${cy + 18}" text-anchor="middle" font-size="9" font-weight="700" fill="#64748b">Altman Z&apos;&apos;: ${typeof zScore === 'number' ? zScore.toFixed(2) : '-'}</text>
+    </svg>
+  `;
+}
+
+// ============================================================================
+// 8. TAB BARU: AI INTELLIGENCE COMMAND CENTER (renderAIIntelligenceTab)
+// ============================================================================
+function updateAIDealSimulator(field, value) {
+  const proj = getActiveProject();
+  if (!proj) return;
+  const m = computeDCCSWCM(proj);
+  if (!m || !m.hasFinancials) return;
+  const q = computeForensicQuantSuite(proj, m);
+  const cur = aiDealSimState[proj.id] || {
+    covPct: q.actuarial.covPct,
+    ijpPct: q.actuarial.ijpPct,
+    collateralHaircut: q.actuarial.colHaircutPct
+  };
+  cur[field] = parseFloat(value);
+  aiDealSimState[proj.id] = cur;
+  renderAIIntelligenceTab(proj, m);
+}
+
+function renderAIIntelligenceTab(proj, m, uiState = {}) {
+  const container = document.getElementById('aiIntelligenceMenuContainer');
+  if (!container) return;
+
+  if (!m || !m.hasFinancials) {
+    container.innerHTML = getFinEmptyStateHTML(
+      'AI Cognitive Underwriting Menunggu Data Keuangan',
+      'Lengkapi Neraca & Laba Rugi pada tab Input Data (atau gunakan Ekstraksi AI OCR PDF/Foto) untuk mengaktifkan Lab Forensik Kuantitatif (Altman Z\'\', Beneish, DuPont, Aktuaria EL) serta Analisa AI Gemini Mendalam.'
+    );
+    return;
+  }
+
+  const q = computeForensicQuantSuite(proj, m);
+  const fp = computeProjectDataFingerprint(proj);
+  const cached = proj.aiAnalysis && proj.aiAnalysis.data ? proj.aiAnalysis : null;
+  const isFresh = cached && cached.fingerprint === fp;
+  const ai = cached ? cached.data : null;
+
+  const postureMap = {
+    LOW: { bg: '#dcfce7', color: '#15803d', border: '#86efac', label: 'LOW RISK' },
+    MODERATE: { bg: '#e0f2fe', color: '#0369a1', border: '#7dd3fc', label: 'MODERATE RISK' },
+    ELEVATED: { bg: '#fef3c7', color: '#b45309', border: '#fcd34d', label: 'ELEVATED RISK' },
+    CRITICAL: { bg: '#fee2e2', color: '#b91c1c', border: '#fca5a5', label: 'CRITICAL RISK' }
+  };
+
+  // --- SECTION A: QUANTITATIVE FORENSIC & ACTUARIAL LAB (INSTANT, 100% REAL DATA) ---
+  const act = q.actuarial;
+  const lrColor = act.lossRatioPct <= 55 ? '#15803d' : (act.lossRatioPct <= 85 ? '#d97706' : '#dc2626');
+  const forensicColor = q.forensic.integrityScore >= 80 ? '#15803d' : (q.forensic.integrityScore >= 55 ? '#d97706' : '#dc2626');
+
+  const quantLabHTML = `
+    <div class="ai-quant-grid">
+      <!-- 1. ALTMAN Z''-SCORE -->
+      <div class="ai-metric-card" style="border-top:3.5px solid ${q.altman.color};">
+        <div class="ai-metric-head">
+          <span class="ai-metric-title">Altman Z&apos;&apos;-Score (Emerging Market)</span>
+          <span class="ai-pill" style="background:${q.altman.bg}; color:${q.altman.color}; border-color:${q.altman.color}40;">Bond Eq: ${q.altman.bondRatingEq}</span>
+        </div>
+        <div style="display:flex; align-items:baseline; gap:8px; margin:4px 0;">
+          <span style="font-size:1.65rem; font-weight:900; color:${q.altman.color}; letter-spacing:-0.5px;">${q.altman.z23.toFixed(2)}</span>
+          <span style="font-size:0.7rem; font-weight:700; color:${q.altman.delta >= 0 ? '#16a34a' : '#dc2626'};">
+            (${q.altman.delta >= 0 ? '+' : ''}${q.altman.delta.toFixed(2)} vs ${m.yr1}: ${q.altman.z22.toFixed(2)})
+          </span>
+        </div>
+        <div style="font-size:0.7rem; font-weight:700; color:${q.altman.color}; margin-bottom:6px;">${q.altman.zoneLabel}</div>
+        <div class="ai-mini-kv">
+          <span>X1 (NWC/TA): <strong>${(q.altman.x1 * 100).toFixed(1)}%</strong></span>
+          <span>X2 (RE/TA): <strong>${(q.altman.x2 * 100).toFixed(1)}%</strong></span>
+          <span>X3 (EBIT/TA): <strong>${(q.altman.x3 * 100).toFixed(1)}%</strong></span>
+          <span>X4 (Eq/TL): <strong>${q.altman.x4.toFixed(2)}x</strong></span>
+        </div>
+      </div>
+
+      <!-- 2. BENEISH FORENSIC INTEGRITY -->
+      <div class="ai-metric-card" style="border-top:3.5px solid ${forensicColor};">
+        <div class="ai-metric-head">
+          <span class="ai-metric-title">Forensic Accounting &amp; Window-Dressing</span>
+          <span class="ai-pill" style="background:${forensicColor}15; color:${forensicColor}; border-color:${forensicColor}40;">${q.forensic.flags.length} Anomali</span>
+        </div>
+        <div style="display:flex; align-items:baseline; gap:8px; margin:4px 0;">
+          <span style="font-size:1.65rem; font-weight:900; color:${forensicColor};">${q.forensic.integrityScore}<small style="font-size:0.75rem; font-weight:700;">/100</small></span>
+          <span style="font-size:0.7rem; color:#64748b; font-weight:600;">Indeks Integritas Data</span>
+        </div>
+        <div class="ai-mini-kv" style="margin-bottom:6px;">
+          <span>DSRI: <strong style="color:${q.forensic.dsri > 1.25 ? '#dc2626' : '#0f172a'};">${q.forensic.dsri.toFixed(2)}x</strong></span>
+          <span>GMI: <strong style="color:${q.forensic.gmi > 1.15 ? '#dc2626' : '#0f172a'};">${q.forensic.gmi.toFixed(2)}x</strong></span>
+          <span>LVGI: <strong style="color:${q.forensic.lvgi > 1.15 ? '#dc2626' : '#0f172a'};">${q.forensic.lvgi.toFixed(2)}x</strong></span>
+          <span>Accrual: <strong>${q.forensic.accrualRatio.toFixed(1)}%</strong></span>
+        </div>
+        <div style="font-size:0.65rem; color:#475569; line-height:1.35;">
+          ${q.forensic.flags.length === 0
+            ? '<span style="color:#15803d; font-weight:700;">Tidak terdeteksi anomali forensik material pada laporan keuangan.</span>'
+            : q.forensic.flags.slice(0, 2).map(fl => `<div>&bull; <strong style="color:${fl.severity === 'CRITICAL' ? '#dc2626' : '#b45309'};">[${fl.code}]</strong> ${fl.title}</div>`).join('')}
+        </div>
+      </div>
+
+      <!-- 3. DUPONT 3-FACTOR ROE -->
+      <div class="ai-metric-card" style="border-top:3.5px solid #6366f1;">
+        <div class="ai-metric-head">
+          <span class="ai-metric-title">Dekomposisi DuPont ROE (${m.yr2})</span>
+          <span class="ai-pill" style="background:#eef2ff; color:#4338ca; border-color:#c7d2fe;">3-Factor</span>
+        </div>
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:4px; margin:8px 0; background:#f8fafc; padding:6px 8px; border-radius:6px; border:1px solid #e2e8f0; text-align:center;">
+          <div>
+            <div style="font-size:0.6rem; color:#64748b; font-weight:700;">NPM</div>
+            <div style="font-size:0.86rem; font-weight:900; color:${q.dupont.npm23 >= 0 ? '#0f172a' : '#dc2626'};">${q.dupont.npm23.toFixed(1)}%</div>
+          </div>
+          <span style="color:#94a3b8; font-weight:800;">&times;</span>
+          <div>
+            <div style="font-size:0.6rem; color:#64748b; font-weight:700;">Asset Turn</div>
+            <div style="font-size:0.86rem; font-weight:900; color:#0284c7;">${q.dupont.at23.toFixed(2)}x</div>
+          </div>
+          <span style="color:#94a3b8; font-weight:800;">&times;</span>
+          <div>
+            <div style="font-size:0.6rem; color:#64748b; font-weight:700;">Leverage</div>
+            <div style="font-size:0.86rem; font-weight:900; color:${q.dupont.em23 > 3.5 ? '#dc2626' : '#4338ca'};">${q.dupont.em23.toFixed(2)}x</div>
+          </div>
+          <span style="color:#94a3b8; font-weight:800;">=</span>
+          <div>
+            <div style="font-size:0.6rem; color:#64748b; font-weight:700;">ROE</div>
+            <div style="font-size:0.86rem; font-weight:900; color:${q.dupont.roe23 >= 5 ? '#15803d' : '#dc2626'};">${q.dupont.roe23.toFixed(1)}%</div>
+          </div>
+        </div>
+        <div style="font-size:0.66rem; color:#334155; line-height:1.35;">
+          <strong>Penggerak Utama:</strong> ${q.dupont.driver}.<br/>
+          <span style="color:#64748b;">Perbandingan ${m.yr1}: NPM ${q.dupont.npm22.toFixed(1)}% &bull; AT ${q.dupont.at22.toFixed(2)}x &bull; Lev ${q.dupont.em22.toFixed(2)}x</span>
+        </div>
+      </div>
+
+      <!-- 4. ACTUARIAL EXPECTED LOSS & PRICING (ASKRINDO) -->
+      <div class="ai-metric-card" style="border-top:3.5px solid ${lrColor};">
+        <div class="ai-metric-head">
+          <span class="ai-metric-title">Aktuaria Expected Loss (EL) vs IJP</span>
+          <span class="ai-pill" style="background:${lrColor}15; color:${lrColor}; border-color:${lrColor}40;">LR: ${act.lossRatioPct > 500 ? '>500' : act.lossRatioPct.toFixed(0)}%</span>
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin:5px 0;">
+          <div style="background:#fef2f2; padding:5px 7px; border-radius:6px; border:1px solid #fecaca;">
+            <div style="font-size:0.59rem; color:#991b1b; font-weight:700;">Expected Loss (EL)</div>
+            <div style="font-size:0.9rem; font-weight:900; color:#dc2626;">${fmtRp(act.elNominal, true)}</div>
+          </div>
+          <div style="background:#f0fdf4; padding:5px 7px; border-radius:6px; border:1px solid #bbf7d0;">
+            <div style="font-size:0.59rem; color:#166534; font-weight:700;">Est. Premi IJP</div>
+            <div style="font-size:0.9rem; font-weight:900; color:#15803d;">${fmtRp(act.ijpRevenue, true)}</div>
+          </div>
+        </div>
+        <div class="ai-mini-kv">
+          <span>PD 12M: <strong>${act.pdPct.toFixed(2)}%</strong></span>
+          <span>LGD: <strong>${act.lgdPct.toFixed(1)}%</strong></span>
+          <span>EAD: <strong>${fmtRp(act.ead, true)}</strong></span>
+          <span>BEP IJP: <strong style="color:${act.isPricingAdequate ? '#15803d' : '#dc2626'};">${act.breakEvenIjpPct.toFixed(2)}%</strong></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- INTERACTIVE ACTUARIAL DEAL SIMULATOR -->
+    <div class="card" style="background:linear-gradient(135deg, #f8fafc 0%, #eff6ff 100%); border:1px solid #bfdbfe; margin-bottom:0.85rem;">
+      <div class="card-header" style="margin-bottom:0.55rem;">
+        <div class="card-title" style="display:flex; align-items:center; gap:6px; color:#0a2540;">
+          ${AI_ICONS.sliders}
+          <span>Simulator Struktur Deal &amp; Pricing Aktuaria Askrindo (Real-Time)</span>
+        </div>
+        <span style="font-size:0.7rem; font-weight:800; padding:3px 10px; border-radius:99px; background:${act.technicalMargin >= 0 ? '#dcfce7' : '#fee2e2'}; color:${act.technicalMargin >= 0 ? '#15803d' : '#b91c1c'}; border:1px solid ${act.technicalMargin >= 0 ? '#86efac' : '#fca5a5'};">
+          Technical Margin: ${act.technicalMargin >= 0 ? '+' : ''}${fmtRp(act.technicalMargin, true)} (${act.isPricingAdequate ? 'Pricing Memadai' : 'Underpriced vs Risiko!'})
+        </span>
+      </div>
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:0.85rem; align-items:center;">
+        <div>
+          <div style="display:flex; justify-content:space-between; font-size:0.72rem; font-weight:700; color:#1e293b; margin-bottom:3px;">
+            <span>Porsi Coverage Askrindo</span>
+            <span style="color:#0284c7;">${act.covPct.toFixed(0)}% (${fmtRp(act.ead, true)})</span>
+          </div>
+          <input type="range" min="20" max="85" step="5" value="${act.covPct}" oninput="updateAIDealSimulator('covPct', this.value)" style="width:100%; accent-color:#0284c7;"/>
+        </div>
+        <div>
+          <div style="display:flex; justify-content:space-between; font-size:0.72rem; font-weight:700; color:#1e293b; margin-bottom:3px;">
+            <span>Simulasi Tarif Premi IJP (% p.a.)</span>
+            <span style="color:#059669;">${act.ijpPct.toFixed(2)}% (BEP: ${act.breakEvenIjpPct.toFixed(2)}%)</span>
+          </div>
+          <input type="range" min="0.5" max="8.0" step="0.15" value="${act.ijpPct.toFixed(2)}" oninput="updateAIDealSimulator('ijpPct', this.value)" style="width:100%; accent-color:#059669;"/>
+        </div>
+        <div>
+          <div style="display:flex; justify-content:space-between; font-size:0.72rem; font-weight:700; color:#1e293b; margin-bottom:3px;">
+            <span>Haircut Likuidasi Agunan Tetap</span>
+            <span style="color:#d97706;">${act.colHaircutPct.toFixed(0)}% (Rec: ${act.recoveryRatePct.toFixed(0)}%)</span>
+          </div>
+          <input type="range" min="10" max="70" step="5" value="${act.colHaircutPct}" oninput="updateAIDealSimulator('collateralHaircut', this.value)" style="width:100%; accent-color:#d97706;"/>
+        </div>
+      </div>
+    </div>
+  `;
+
+  // --- SECTION B: LIVE GEMINI AI DEEP COGNITIVE REPORT ---
+  let aiReportBody = '';
+
+  if (uiState.loading) {
+    aiReportBody = `
+      <div class="ai-loading-stage">
+        <div class="ai-pulse-orb"></div>
+        <h3 style="color:#0a2540; font-size:1rem; font-weight:800; margin:0.75rem 0 0.25rem;">ASCA Neural Credit Engine Sedang Menganalisa...</h3>
+        <p style="color:#475569; font-size:0.78rem; margin:0 0 0.9rem;">${escapeHtmlSafe(uiState.step || 'Membedah seluruh data keuangan, rasio, 5C, dan forensik debitur secara real-time.')}</p>
+        <div class="ai-skeleton-grid">
+          <div class="ai-skeleton-box"></div>
+          <div class="ai-skeleton-box"></div>
+          <div class="ai-skeleton-box"></div>
+        </div>
+      </div>
+    `;
+  } else if (uiState.error) {
+    aiReportBody = `
+      <div style="background:#fef2f2; border:1.5px solid #fca5a5; border-radius:10px; padding:1.25rem; text-align:center;">
+        <div style="color:#b91c1c; font-weight:800; font-size:0.9rem; margin-bottom:0.35rem; display:inline-flex; align-items:center; gap:6px;">
+          ${AI_ICONS.alert} <span>Koneksi ke Layanan AI Gemini Terkendala</span>
+        </div>
+        <p style="font-size:0.78rem; color:#7f1d1d; max-width:560px; margin:0 auto 0.85rem;">${escapeHtmlSafe(uiState.error)}</p>
+        <div style="display:flex; justify-content:center; gap:0.5rem; flex-wrap:wrap;">
+          <button type="button" class="btn btn-primary btn-sm" onclick="runRealAIUnderwritingAnalysis(true)">Coba Jalankan Ulang</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="openUserSettingsModal()">Atur Gemini API Key</button>
+        </div>
+      </div>
+    `;
+  } else if (!ai) {
+    aiReportBody = `
+      <div class="ai-empty-cta">
+        <div class="ai-cta-icon">${AI_ICONS.brain}</div>
+        <h3 style="font-size:1.05rem; font-weight:800; color:#0a2540; margin:0 0 0.35rem;">Siap Melakukan Deep Cognitive Credit Analysis Berbasis Live AI</h3>
+        <p style="font-size:0.8rem; color:#475569; max-width:640px; margin:0 auto 1rem; line-height:1.5;">
+          Engine <strong>Google Gemini Live AI</strong> akan membaca <strong>100% data input riil</strong> milik <strong>${escapeHtmlSafe(proj.companyName)}</strong> (28 pos Neraca &amp; Laba Rugi ${m.yr1}-${m.yr2}, DCC-SWCM, 5C, Altman Z&apos;&apos;-Score ${q.altman.z23.toFixed(2)}, Forensik Beneish, Aktuaria EL, dan profil sektor ${escapeHtmlSafe(proj.sector)}) untuk menyusun analisa underwriting setara Komite Kredit Korporasi — <strong>tanpa teks hardcode</strong>.
+        </p>
+        <div style="display:flex; justify-content:center; gap:0.65rem; flex-wrap:wrap;">
+          <button type="button" class="btn-ai-glow" onclick="runRealAIUnderwritingAnalysis(true)">
+            ${AI_ICONS.sparkle}
+            <span>Jalankan Deep AI Credit Analysis Sekarang</span>
+          </button>
+          <button type="button" class="btn btn-outline" onclick="openAICopilot()" style="font-weight:700; padding:0.5rem 1rem;">
+            ${AI_ICONS.chat}
+            <span>Buka Chat AI Copilot</span>
+          </button>
+        </div>
+      </div>
+    `;
+  } else {
+    const pStyle = postureMap[ai.ai_risk_posture] || postureMap.MODERATE;
+    const genDate = cached.generatedAt ? new Date(cached.generatedAt).toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '-';
+    const sevColors = {
+      CRITICAL: { bg: '#fef2f2', border: '#dc2626', text: '#991b1b', pill: '#fee2e2' },
+      HIGH: { bg: '#fffbeb', border: '#d97706', text: '#92400e', pill: '#fef3c7' },
+      MODERATE: { bg: '#f0f9ff', border: '#0284c7', text: '#075985', pill: '#e0f2fe' },
+      POSITIVE: { bg: '#f0fdf4', border: '#16a34a', text: '#166534', pill: '#dcfce7' }
+    };
+
+    aiReportBody = `
+      ${!isFresh ? `
+        <div style="background:#fffbeb; border:1.5px solid #fbbf24; border-radius:8px; padding:0.6rem 0.9rem; margin-bottom:0.85rem; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
+          <div style="display:flex; align-items:center; gap:8px; font-size:0.76rem; color:#92400e; font-weight:700;">
+            ${AI_ICONS.alert}
+            <span>Data input keuangan/debitur telah berubah sejak analisa AI terakhir (${genDate}). Segarkan analisa agar 100% sinkron dengan angka terbaru.</span>
+          </div>
+          <button type="button" class="btn btn-gold btn-sm" onclick="runRealAIUnderwritingAnalysis(true)" style="font-weight:800;">
+            ${AI_ICONS.refresh} <span>Perbarui Analisa AI</span>
+          </button>
+        </div>
+      ` : ''}
+
+      <!-- AI EXECUTIVE THESIS CARD -->
+      <div class="ai-thesis-banner">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:0.75rem; margin-bottom:0.6rem;">
+          <div style="flex:1; min-width:260px;">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
+              <span style="display:inline-flex; align-items:center; gap:4px; background:rgba(56,189,248,0.18); color:#bae6fd; border:1px solid rgba(56,189,248,0.4); font-size:0.66rem; font-weight:800; padding:2px 9px; border-radius:99px;">
+                ${AI_ICONS.sparkle} LIVE AI SYNTHESIS &bull; ${escapeHtmlSafe(cached.modelUsed)} (${((cached.latencyMs || 0) / 1000).toFixed(1)}s)
+              </span>
+              <span style="background:${pStyle.bg}; color:${pStyle.color}; border:1px solid ${pStyle.border}; font-size:0.66rem; font-weight:900; padding:2px 9px; border-radius:99px;">
+                ${pStyle.label}
+              </span>
+              <span style="font-size:0.66rem; color:#94a3b8;">Dihasilkan: ${genDate}</span>
+            </div>
+            <h3 style="color:#ffffff; font-size:1.05rem; font-weight:800; line-height:1.35; margin:0 0 0.45rem;">
+              ${escapeHtmlSafe(ai.executive_headline || '')}
+            </h3>
+            <p style="color:#e2e8f0; font-size:0.8rem; line-height:1.55; margin:0;">
+              ${escapeHtmlSafe(ai.executive_summary || '')}
+            </p>
+          </div>
+          <div style="background:rgba(255,255,255,0.08); border:1px solid rgba(255,255,255,0.2); border-radius:10px; padding:0.75rem 1rem; min-width:210px; text-align:center;">
+            <div style="font-size:0.64rem; text-transform:uppercase; color:#93c5fd; font-weight:700; letter-spacing:0.5px;">AI Underwriting Verdict</div>
+            <div style="font-size:0.88rem; font-weight:900; color:#ffffff; margin:4px 0;">${escapeHtmlSafe(ai.ai_verdict || '-')}</div>
+            <div style="font-size:0.68rem; color:#cbd5e1;">Keyakinan Model: <strong style="color:#38bdf8;">${ai.ai_confidence_pct || 90}%</strong></div>
+            <div style="margin-top:6px; font-size:0.68rem; color:#cbd5e1;">Saran Coverage AI: <strong style="color:#fbbf24;">${ai.deal_structuring?.recommended_coverage_pct ?? m.recCoveragePct}%</strong></div>
+          </div>
+        </div>
+        ${Array.isArray(ai.key_thesis_bullets) && ai.key_thesis_bullets.length > 0 ? `
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:0.5rem; margin-top:0.65rem; padding-top:0.65rem; border-top:1px solid rgba(255,255,255,0.14);">
+            ${ai.key_thesis_bullets.map((b, idx) => `
+              <div style="background:rgba(255,255,255,0.07); border-radius:6px; padding:0.45rem 0.65rem; font-size:0.73rem; color:#f1f5f9; line-height:1.4;">
+                <strong style="color:#38bdf8;">0${idx + 1}.</strong> ${escapeHtmlSafe(b)}
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
+      </div>
+
+      <!-- FORENSIC AI FINDINGS -->
+      <div class="card" style="margin-bottom:0.85rem;">
+        <div class="card-header">
+          <div class="card-title" style="display:flex; align-items:center; gap:6px;">
+            ${AI_ICONS.search}
+            <span>Temuan Forensik &amp; Anomali Mendalam (AI Auditor)</span>
+          </div>
+          <span class="badge-method" style="background:#eff6ff; color:#1d4ed8; border-color:#bfdbfe;">${(ai.forensic_findings || []).length} Temuan Kunci Berbasis Data</span>
+        </div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(310px, 1fr)); gap:0.65rem;">
+          ${(ai.forensic_findings || []).map((f) => {
+            const sc = sevColors[f.severity] || sevColors.MODERATE;
+            return `
+              <div style="background:${sc.bg}; border:1px solid ${sc.border}40; border-left:4px solid ${sc.border}; border-radius:8px; padding:0.65rem 0.8rem;">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px;">
+                  <span style="font-size:0.62rem; font-weight:800; text-transform:uppercase; color:${sc.text}; background:${sc.pill}; padding:1px 7px; border-radius:4px;">${escapeHtmlSafe(f.category || 'Analisa')}</span>
+                  <span style="font-size:0.62rem; font-weight:900; color:${sc.border};">${escapeHtmlSafe(f.severity || 'MODERATE')}</span>
+                </div>
+                <div style="font-weight:800; font-size:0.8rem; color:#0f172a; margin-bottom:4px;">${escapeHtmlSafe(f.title || '')}</div>
+                <div style="font-size:0.74rem; color:#334155; line-height:1.45; margin-bottom:5px;">${escapeHtmlSafe(f.analysis || '')}</div>
+                <div style="font-size:0.7rem; color:${sc.text}; background:rgba(255,255,255,0.75); padding:4px 7px; border-radius:5px;">
+                  <strong>Dampak Risiko Askrindo:</strong> ${escapeHtmlSafe(f.impact || '-')}
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+
+      <!-- SECTOR INTELLIGENCE & SWOT MATRIX -->
+      <div class="grid-2" style="margin-bottom:0.85rem;">
+        <div class="card" style="margin-bottom:0;">
+          <div class="card-header">
+            <div class="card-title" style="display:flex; align-items:center; gap:6px;">
+              ${AI_ICONS.chart}
+              <span>Intelijen Sektor &amp; Posisi Pasar (${escapeHtmlSafe((proj.sector || '-').slice(0, 34))})</span>
+            </div>
+          </div>
+          <div style="font-size:0.76rem; color:#334155; line-height:1.5; display:flex; flex-direction:column; gap:0.6rem;">
+            <div style="background:#f8fafc; padding:0.6rem 0.75rem; border-radius:6px; border:1px solid #e2e8f0;">
+              <div style="font-weight:800; color:#0a2540; font-size:0.74rem; margin-bottom:2px;">Prospek &amp; Dinamika Sektor</div>
+              <div>${escapeHtmlSafe(ai.sector_intelligence?.sector_outlook || '-')}</div>
+            </div>
+            <div style="background:#f8fafc; padding:0.6rem 0.75rem; border-radius:6px; border:1px solid #e2e8f0;">
+              <div style="font-weight:800; color:#0a2540; font-size:0.74rem; margin-bottom:2px;">Daya Saing &amp; Bargaining Power</div>
+              <div>${escapeHtmlSafe(ai.sector_intelligence?.competitive_position || '-')}</div>
+            </div>
+            <div>
+              <div style="font-weight:800; color:#0a2540; font-size:0.74rem; margin-bottom:4px;">Sensitivitas Makro &amp; Industri Utama:</div>
+              <div style="display:flex; flex-direction:column; gap:4px;">
+                ${(ai.sector_intelligence?.macro_sensitivities || []).map(ms => `
+                  <div style="background:#fffbeb; border-left:3px solid #f59e0b; padding:4px 8px; border-radius:4px; font-size:0.72rem; color:#78350f;">${escapeHtmlSafe(ms)}</div>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:0;">
+          <div class="card-header">
+            <div class="card-title" style="display:flex; align-items:center; gap:6px;">
+              ${AI_ICONS.target}
+              <span>Matriks SWOT Berbasis Data Riil</span>
+            </div>
+          </div>
+          <div class="ai-swot-grid">
+            <div class="ai-swot-box swot-s">
+              <div class="ai-swot-title">Strengths (Kekuatan)</div>
+              <ul>${(ai.swot?.strengths || []).map(x => `<li>${escapeHtmlSafe(x)}</li>`).join('')}</ul>
+            </div>
+            <div class="ai-swot-box swot-w">
+              <div class="ai-swot-title">Weaknesses (Kelemahan)</div>
+              <ul>${(ai.swot?.weaknesses || []).map(x => `<li>${escapeHtmlSafe(x)}</li>`).join('')}</ul>
+            </div>
+            <div class="ai-swot-box swot-o">
+              <div class="ai-swot-title">Opportunities (Peluang)</div>
+              <ul>${(ai.swot?.opportunities || []).map(x => `<li>${escapeHtmlSafe(x)}</li>`).join('')}</ul>
+            </div>
+            <div class="ai-swot-box swot-t">
+              <div class="ai-swot-title">Threats (Ancaman)</div>
+              <ul>${(ai.swot?.threats || []).map(x => `<li>${escapeHtmlSafe(x)}</li>`).join('')}</ul>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- AI BESPOKE DEAL STRUCTURER & COVENANTS -->
+      <div class="card" style="margin-bottom:0.85rem; border-left:4px solid #0f766e;">
+        <div class="card-header">
+          <div class="card-title" style="display:flex; align-items:center; gap:6px; color:#0f766e;">
+            ${AI_ICONS.shield}
+            <span>AI Deal Structurer: Struktur Penjaminan, Pricing &amp; Covenants Khusus</span>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" onclick="copyAINarrativeToNotes()" title="Salin narasi AI langsung ke Catatan Underwriter">
+            ${AI_ICONS.copy} <span>Sisipkan ke Catatan Nota</span>
+          </button>
+        </div>
+        <div class="grid-2" style="margin-bottom:0.7rem;">
+          <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:7px; padding:0.65rem 0.8rem; font-size:0.75rem;">
+            <div style="font-weight:800; color:#166534; margin-bottom:3px;">Strategi Plafond, Coverage (${ai.deal_structuring?.recommended_coverage_pct ?? m.recCoveragePct}%) &amp; Tranching</div>
+            <div style="color:#1e293b; line-height:1.45;">${escapeHtmlSafe(ai.deal_structuring?.recommended_plafond_strategy || '-')}</div>
+          </div>
+          <div style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:7px; padding:0.65rem 0.8rem; font-size:0.75rem;">
+            <div style="font-weight:800; color:#1e40af; margin-bottom:3px;">Evaluasi Pricing IJP vs Expected Loss (Aktuaria)</div>
+            <div style="color:#1e293b; line-height:1.45;">${escapeHtmlSafe(ai.deal_structuring?.pricing_commentary || '-')}</div>
+          </div>
+        </div>
+
+        <div class="grid-2" style="margin-bottom:0.7rem;">
+          <div>
+            <div style="font-weight:800; font-size:0.76rem; color:#0a2540; margin-bottom:4px;">Conditions Precedent (Syarat Wajib Pra-Polis):</div>
+            <ol style="padding-left:1.15rem; font-size:0.74rem; color:#334155; display:flex; flex-direction:column; gap:4px;">
+              ${(ai.deal_structuring?.conditions_precedent || []).map(cp => `<li>${escapeHtmlSafe(cp)}</li>`).join('')}
+            </ol>
+          </div>
+          <div>
+            <div style="font-weight:800; font-size:0.76rem; color:#0a2540; margin-bottom:4px;">Protokol Monitoring &amp; Early Warning:</div>
+            <ul style="padding-left:1.15rem; font-size:0.74rem; color:#334155; display:flex; flex-direction:column; gap:4px;">
+              ${(ai.deal_structuring?.monitoring_protocol || []).map(mp => `<li>${escapeHtmlSafe(mp)}</li>`).join('')}
+            </ul>
+          </div>
+        </div>
+
+        ${Array.isArray(ai.deal_structuring?.financial_covenants) && ai.deal_structuring.financial_covenants.length > 0 ? `
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Financial Covenant Khusus</th>
+                  <th>Ambang Batas Target</th>
+                  <th>Justifikasi Berbasis Data Debitur</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${ai.deal_structuring.financial_covenants.map(fc => `
+                  <tr>
+                    <td><strong>${escapeHtmlSafe(fc.metric)}</strong></td>
+                    <td><span style="background:#e0f2fe; color:#0369a1; font-weight:800; padding:2px 8px; border-radius:4px;">${escapeHtmlSafe(fc.threshold)}</span></td>
+                    <td>${escapeHtmlSafe(fc.rationale)}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        ` : ''}
+      </div>
+
+      <!-- COMMITTEE DUE DILIGENCE QUESTIONS & 30/60/90 ROADMAP -->
+      <div class="grid-2">
+        <div class="card" style="margin-bottom:0;">
+          <div class="card-header">
+            <div class="card-title">Daftar Pertanyaan Investigatif OTS &amp; Komite Kredit</div>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:0.5rem;">
+            ${(ai.committee_due_diligence_questions || []).map((qItem, idx) => `
+              <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:7px; padding:0.55rem 0.7rem; font-size:0.73rem;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:3px;">
+                  <strong style="color:#0a2540;">Pertanyaan #${idx + 1}</strong>
+                  <span style="font-size:0.62rem; font-weight:800; background:#e0f2fe; color:#0369a1; padding:1px 7px; border-radius:99px;">Target: ${escapeHtmlSafe(qItem.target || 'Debitur')}</span>
+                </div>
+                <div style="color:#0f172a; font-weight:600; margin-bottom:3px;">&ldquo;${escapeHtmlSafe(qItem.question)}&rdquo;</div>
+                <div style="font-size:0.68rem; color:#b91c1c;"><strong>Red Flag jika:</strong> ${escapeHtmlSafe(qItem.red_flag_if || '-')}</div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:0;">
+          <div class="card-header">
+            <div class="card-title">Peta Jalan Aksi Mitigasi (30 / 60 / 90 Hari)</div>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:0.55rem;">
+            ${(ai.action_roadmap || []).map((rm, idx) => `
+              <div style="background:#ffffff; border:1px solid #cbd5e1; border-left:4px solid ${idx === 0 ? '#0284c7' : (idx === 1 ? '#6366f1' : '#10b981')}; border-radius:7px; padding:0.6rem 0.75rem; font-size:0.74rem;">
+                <div style="font-weight:800; color:#0a2540; margin-bottom:2px;">${escapeHtmlSafe(rm.phase)}</div>
+                <div style="color:#334155; line-height:1.45; margin-bottom:4px;">${escapeHtmlSafe(rm.action)}</div>
+                <div style="font-size:0.68rem; color:#0f766e; font-weight:700;">Target KPI: ${escapeHtmlSafe(rm.target_kpi)}</div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  container.innerHTML = `
+    <!-- TOP AI INTELLIGENCE HEADER -->
+    <div class="ai-command-header">
+      <div>
+        <div style="display:flex; align-items:center; gap:8px; margin-bottom:3px;">
+          <span class="ai-live-chip"><span class="ai-live-dot"></span> ASCA COGNITIVE AI ENGINE 2.0</span>
+          <span style="font-size:0.68rem; color:#bae6fd; font-weight:600;">100% Data-Driven &bull; Live Google Gemini &bull; Quantitative Forensics</span>
+        </div>
+        <h2 style="font-size:1.12rem; font-weight:900; color:#ffffff; margin:0;">
+          Pusat Intelijen Kredit AI &mdash; ${escapeHtmlSafe(proj.companyName)}
+        </h2>
+      </div>
+      <div style="display:flex; gap:0.5rem; align-items:center; flex-wrap:wrap;">
+        <button type="button" class="btn-ai-glow" onclick="runRealAIUnderwritingAnalysis(true)" ${uiState.loading ? 'disabled' : ''}>
+          ${AI_ICONS.sparkle}
+          <span>${ai ? 'Perbarui Analisa AI' : 'Jalankan Analisa AI'}</span>
+        </button>
+        <button type="button" class="btn btn-light" onclick="openAICopilot()" style="font-weight:700; display:inline-flex; align-items:center; gap:6px; padding:0.45rem 0.9rem;">
+          ${AI_ICONS.chat}
+          <span>Tanya AI Copilot</span>
+        </button>
+      </div>
+    </div>
+
+    ${quantLabHTML}
+    ${aiReportBody}
+  `;
+}
+
+function copyAINarrativeToNotes() {
+  const proj = getActiveProject();
+  if (!proj || !proj.aiAnalysis?.data) return;
+  const ai = proj.aiAnalysis.data;
+  const txt = `[AI Underwriting Synthesis - ${proj.aiAnalysis.modelUsed}]\nVerdict: ${ai.ai_verdict} (${ai.ai_risk_posture})\n${ai.memo_narrative_formal || ai.executive_summary || ''}`;
+  proj.customNotes = proj.customNotes ? (proj.customNotes + '\n\n' + txt) : txt;
+  saveProjectsToStorage();
+  const m = computeDCCSWCM(proj);
+  renderCaseStudyQATab(proj, m);
+  renderPrintableReport(proj, m);
+  showToast('Narasi AI berhasil disisipkan ke Catatan Underwriter & Nota Analisa!');
+}
+
+// ============================================================================
+// 9. DASHBOARD AI PULSE + INTERACTIVE VISUAL CHARTS ENHANCEMENT
+// ============================================================================
+function renderDashboardAIEnhancements(proj, m) {
+  const pulseSlot = document.getElementById('dashboardAIPulseSlot');
+  const chartsSlot = document.getElementById('dashboardVisualChartsSlot');
+  if (!pulseSlot || !chartsSlot) return;
+
+  if (!proj || !m || !m.hasFinancials) {
+    pulseSlot.innerHTML = '';
+    chartsSlot.innerHTML = '';
+    return;
+  }
+
+  const q = computeForensicQuantSuite(proj, m);
+  const fp = computeProjectDataFingerprint(proj);
+  const cached = proj.aiAnalysis && proj.aiAnalysis.data ? proj.aiAnalysis : null;
+  const isFresh = cached && cached.fingerprint === fp;
+  const ai = cached ? cached.data : null;
+
+  pulseSlot.innerHTML = `
+    <div class="ai-dash-pulse">
+      <div style="display:flex; align-items:flex-start; gap:0.75rem; flex:1; min-width:260px;">
+        <div class="ai-dash-icon">${AI_ICONS.brain}</div>
+        <div style="flex:1; min-width:0;">
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:3px;">
+            <span style="font-size:0.68rem; font-weight:900; color:#38bdf8; letter-spacing:0.4px; text-transform:uppercase;">ASCA AI Executive Pulse</span>
+            ${ai ? `<span style="font-size:0.62rem; font-weight:800; padding:1px 7px; border-radius:99px; background:${isFresh ? 'rgba(16,185,129,0.2)' : 'rgba(245,158,11,0.25)'}; color:${isFresh ? '#6ee7b7' : '#fde68a'}; border:1px solid ${isFresh ? '#10b98160' : '#f59e0b80'};">${isFresh ? 'Live AI Sinkron' : 'Data Berubah - Klik Refresh'}</span>` : '<span style="font-size:0.62rem; font-weight:700; padding:1px 7px; border-radius:99px; background:rgba(255,255,255,0.12); color:#cbd5e1;">Siap Analisa Live Gemini</span>'}
+            <span style="font-size:0.64rem; color:#cbd5e1;">Altman Z&apos;&apos;: <strong style="color:${q.altman.z23 >= 5.85 ? '#6ee7b7' : (q.altman.z23 >= 4.15 ? '#fde68a' : '#fca5a5')};">${q.altman.z23.toFixed(2)} (${q.altman.bondRatingEq})</strong></span>
+            <span style="font-size:0.64rem; color:#cbd5e1;">Forensik: <strong style="color:#fff;">${q.forensic.integrityScore}/100</strong></span>
+            <span style="font-size:0.64rem; color:#cbd5e1;">Expected Loss: <strong style="color:#fca5a5;">${fmtRp(q.actuarial.elNominal, true)}</strong> vs IJP <strong style="color:#6ee7b7;">${fmtRp(q.actuarial.ijpRevenue, true)}</strong></span>
+          </div>
+          <div style="font-size:0.8rem; color:#f8fafc; font-weight:600; line-height:1.4;">
+            ${aiAnalysisInFlight
+              ? 'Sedang membedah 28 pos keuangan, forensik, & profil risiko sektor secara live dengan Google Gemini AI...'
+              : (ai ? escapeHtmlSafe(ai.executive_headline) : `Klik "Analisa AI Mendalam" agar Gemini AI membedah secara khusus laporan keuangan ${m.yr1}-${m.yr2}, forensik rasio, SWOT sektor ${escapeHtmlSafe((proj.sector || '').split('(')[0])}, dan struktur covenants terbaik untuk ${escapeHtmlSafe(proj.companyName)}.`)}
+          </div>
+        </div>
+      </div>
+      <div style="display:flex; gap:0.45rem; align-items:center; flex-shrink:0; flex-wrap:wrap;">
+        <button type="button" class="btn-ai-glow btn-sm" onclick="runRealAIUnderwritingAnalysis(true)" ${aiAnalysisInFlight ? 'disabled' : ''}>
+          ${AI_ICONS.sparkle}
+          <span>${aiAnalysisInFlight ? 'Menganalisa...' : (ai ? 'Perbarui AI' : 'Analisa AI Mendalam')}</span>
+        </button>
+        <button type="button" class="btn btn-light btn-sm" onclick="switchTab('tab-ai-intel')" style="font-weight:700;">
+          Buka AI Intelligence &raquo;
+        </button>
+        <button type="button" class="btn btn-light btn-sm" onclick="openAICopilot()" style="font-weight:700; display:inline-flex; align-items:center; gap:4px;">
+          ${AI_ICONS.chat} <span>Copilot</span>
+        </button>
+      </div>
+    </div>
+  `;
+
+  chartsSlot.innerHTML = `
+    <div class="ai-charts-row">
+      <div class="card" style="margin-bottom:0;">
+        <div class="card-header" style="margin-bottom:0.25rem;">
+          <div class="card-title">Radar Kesehatan 7 Pilar DCC-SWCM</div>
+          <span style="font-size:0.66rem; color:#0284c7; font-weight:700;">Skor ${m.score}/100</span>
+        </div>
+        ${buildPillarRadarSVG(m)}
+      </div>
+
+      <div class="card" style="margin-bottom:0;">
+        <div class="card-header" style="margin-bottom:0.25rem;">
+          <div class="card-title">Jembatan Profitabilitas (${m.yr2})</div>
+          <span style="font-size:0.66rem; color:${m.eat23 >= 0 ? '#15803d' : '#dc2626'}; font-weight:700;">NPM ${m.npm23.toFixed(1)}%</span>
+        </div>
+        ${buildProfitWaterfallSVG(proj, m)}
+      </div>
+
+      <div class="card" style="margin-bottom:0; display:flex; flex-direction:column; justify-content:space-between;">
+        <div class="card-header" style="margin-bottom:0.25rem;">
+          <div class="card-title">Gauge Risiko &amp; Aktuaria EL</div>
+          <span style="font-size:0.66rem; font-weight:800; color:${q.altman.color};">${q.altman.zone}</span>
+        </div>
+        ${buildRiskGaugeSVG(m.score, m.gradeMeta, q.altman.z23)}
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:6px; font-size:0.69rem;">
+          <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:5px 8px;">
+            <div style="color:#64748b; font-size:0.62rem;">PD 12M / LGD</div>
+            <div style="font-weight:800; color:#0f172a;">${q.actuarial.pdPct.toFixed(2)}% / ${q.actuarial.lgdPct.toFixed(0)}%</div>
+          </div>
+          <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:5px 8px;">
+            <div style="color:#64748b; font-size:0.62rem;">Loss Ratio Est.</div>
+            <div style="font-weight:800; color:${q.actuarial.lossRatioPct <= 60 ? '#15803d' : '#dc2626'};">${q.actuarial.lossRatioPct > 500 ? '>500' : q.actuarial.lossRatioPct.toFixed(0)}%</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+// ============================================================================
+// 10. REKOMENDASI & PRINTABLE MEMO AI INTEGRATION HOOKS
+// ============================================================================
+function renderRekomendasiAIBoxHTML(proj, m) {
+  const cached = proj.aiAnalysis && proj.aiAnalysis.data ? proj.aiAnalysis : null;
+  const ai = cached ? cached.data : null;
+  if (!ai) {
+    return `
+      <div style="background:linear-gradient(135deg, #0a2540 0%, #1e3a8a 100%); color:#fff; border-radius:8px; padding:0.75rem 1rem; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.6rem;">
+        <div>
+          <div style="font-size:0.78rem; font-weight:800; display:flex; align-items:center; gap:6px;">
+            ${AI_ICONS.sparkle} <span>Aktifkan Rekomendasi &amp; Covenants Berbasis Live AI (Gemini)</span>
+          </div>
+          <div style="font-size:0.7rem; color:#bfdbfe; margin-top:2px;">
+            Hasilkan rekomendasi covenants, strategi pricing IJP, dan pertanyaan komite yang 100% dirumuskan AI dari data riil ${escapeHtmlSafe(proj.companyName)}.
+          </div>
+        </div>
+        <button type="button" class="btn-ai-glow btn-sm" onclick="runRealAIUnderwritingAnalysis(true)">
+          ${AI_ICONS.sparkle} <span>Generate Analisa AI</span>
+        </button>
+      </div>
+    `;
+  }
+
+  return `
+    <div style="background:linear-gradient(135deg, #f0f9ff 0%, #eef2ff 100%); border:1.5px solid #93c5fd; border-left:4px solid #1d4ed8; border-radius:8px; padding:0.75rem 0.95rem;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.45rem;">
+        <div style="display:flex; align-items:center; gap:6px; font-weight:800; font-size:0.82rem; color:#1e3a8a;">
+          ${AI_ICONS.sparkle}
+          <span>Sintesis AI Underwriting (${escapeHtmlSafe(cached.modelUsed)}) &mdash; ${escapeHtmlSafe(ai.ai_verdict)}</span>
+        </div>
+        <div style="display:flex; gap:0.35rem;">
+          <button type="button" class="btn btn-outline btn-xs" onclick="switchTab('tab-ai-intel')">Lihat Full AI Report &raquo;</button>
+          <button type="button" class="btn btn-primary btn-xs" onclick="runRealAIUnderwritingAnalysis(true)">Refresh AI</button>
+        </div>
+      </div>
+      <div style="font-size:0.76rem; color:#0f172a; font-weight:700; margin-bottom:4px;">${escapeHtmlSafe(ai.executive_headline)}</div>
+      <div style="font-size:0.74rem; color:#334155; line-height:1.48; margin-bottom:6px;">${escapeHtmlSafe(ai.executive_summary)}</div>
+      <div style="font-size:0.72rem; color:#1e40af; background:#ffffff; border:1px solid #dbeafe; border-radius:6px; padding:0.45rem 0.65rem;">
+        <strong>Strategi Deal AI:</strong> ${escapeHtmlSafe(ai.deal_structuring?.recommended_plafond_strategy || '-')} &bull; <strong>Pricing:</strong> ${escapeHtmlSafe(ai.deal_structuring?.pricing_commentary || '-')}
+      </div>
+    </div>
+  `;
+}
+
+function renderPrintableAIOpinionHTML(proj, m) {
+  const q = computeForensicQuantSuite(proj, m);
+  const cached = proj.aiAnalysis && proj.aiAnalysis.data ? proj.aiAnalysis : null;
+  const ai = cached ? cached.data : null;
+  if (!q) return '';
+
+  return `
+    <h4 style="color:var(--askrindo-navy); margin:0.55rem 0 0.25rem; font-size:0.75rem; font-weight:800; border-bottom:1.5px solid #e2e8f0; padding-bottom:2px;">
+      VII-B. Analisa Forensik Kuantitatif (Altman Z&apos;&apos;, DuPont, Aktuaria EL) &amp; Opini AI Underwriting
+    </h4>
+    <table class="data-table" style="margin-bottom:0.5rem; font-size:0.65rem;">
+      <thead>
+        <tr>
+          <th>Altman Z&apos;&apos;-Score (${m.yr2})</th>
+          <th>Integritas Forensik</th>
+          <th>DuPont ROE Driver</th>
+          <th>PD / LGD (Basel)</th>
+          <th>Expected Loss vs Est. IJP</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong style="color:${q.altman.color};">${q.altman.z23.toFixed(2)} (${q.altman.bondRatingEq})</strong><br/>${q.altman.zone}</td>
+          <td><strong>${q.forensic.integrityScore} / 100</strong><br/>${q.forensic.flags.length} anomali terdeteksi</td>
+          <td><strong>ROE ${q.dupont.roe23.toFixed(1)}%</strong><br/>${q.dupont.driver}</td>
+          <td><strong>PD ${q.actuarial.pdPct.toFixed(2)}%</strong><br/>LGD ${q.actuarial.lgdPct.toFixed(1)}%</td>
+          <td><strong style="color:#dc2626;">EL ${fmtRp(q.actuarial.elNominal, true)}</strong><br/>IJP ${fmtRp(q.actuarial.ijpRevenue, true)} (LR ${q.actuarial.lossRatioPct > 500 ? '>500' : q.actuarial.lossRatioPct.toFixed(0)}%)</td>
+        </tr>
+      </tbody>
+    </table>
+    ${ai ? `
+      <div style="background:#f8fafc; border:1px solid #cbd5e1; border-left:3.5px solid #1d4ed8; border-radius:6px; padding:0.5rem 0.7rem; margin-bottom:0.6rem; font-size:0.69rem; line-height:1.45; color:#1e293b;">
+        <div style="font-weight:800; color:#1e3a8a; margin-bottom:3px;">
+          Opini Sintesis ASCA Cognitive AI (${escapeHtmlSafe(cached.modelUsed)} &bull; Verdict: ${escapeHtmlSafe(ai.ai_verdict)}):
+        </div>
+        <div>${renderSimpleMarkdown(ai.memo_narrative_formal || ai.executive_summary)}</div>
+      </div>
+    ` : ''}
+  `;
+}
+
+// ============================================================================
+// 11. WELCOME HUB PORTFOLIO RISK BAR & FILTER ENHANCEMENT
+// ============================================================================
+function renderHubPortfolioBarHTML(allProjects, stats) {
+  const total = Math.max(1, allProjects.length);
+  const pLayak = (stats.cntLayak / total) * 100;
+  const pBersyarat = (stats.cntBersyarat / total) * 100;
+  const pTolak = (stats.cntTolak / total) * 100;
+  const pPending = (stats.cntPending / total) * 100;
+  const aiCount = allProjects.filter(p => p.aiAnalysis && p.aiAnalysis.data).length;
+
+  return `
+    <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:10px; padding:0.85rem 1.1rem; margin-bottom:0.9rem; box-shadow:0 2px 6px rgba(15,23,42,0.04);">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.5rem;">
+        <div style="font-size:0.8rem; font-weight:800; color:#0a2540; display:flex; align-items:center; gap:6px;">
+          ${AI_ICONS.chart}
+          <span>Distribusi Kualitas Risiko Portofolio (${allProjects.length} Debitur &bull; ${aiCount} Teranalisa Live AI)</span>
+        </div>
+        <div style="display:flex; gap:0.35rem; flex-wrap:wrap;">
+          ${[
+            { k: 'ALL', l: `Semua (${allProjects.length})` },
+            { k: 'layak', l: `Layak (${stats.cntLayak})` },
+            { k: 'bersyarat', l: `Bersyarat (${stats.cntBersyarat})` },
+            { k: 'tolak', l: `Tolak (${stats.cntTolak})` },
+            { k: 'pending', l: `Pending (${stats.cntPending})` }
+          ].map(f => `
+            <button type="button" onclick="filterHubProjects('${f.k}')" class="glossary-filter-pill ${currentHubFilter === f.k ? 'active' : ''}" style="font-size:0.68rem; padding:2px 9px;">${f.l}</button>
+          `).join('')}
+        </div>
+      </div>
+      <div style="height:10px; border-radius:99px; overflow:hidden; display:flex; background:#f1f5f9;">
+        ${pLayak > 0 ? `<div style="width:${pLayak.toFixed(1)}%; background:#16a34a;" title="Layak: ${stats.cntLayak}"></div>` : ''}
+        ${pBersyarat > 0 ? `<div style="width:${pBersyarat.toFixed(1)}%; background:#f59e0b;" title="Bersyarat: ${stats.cntBersyarat}"></div>` : ''}
+        ${pTolak > 0 ? `<div style="width:${pTolak.toFixed(1)}%; background:#dc2626;" title="Tolak: ${stats.cntTolak}"></div>` : ''}
+        ${pPending > 0 ? `<div style="width:${pPending.toFixed(1)}%; background:#94a3b8;" title="Pending: ${stats.cntPending}"></div>` : ''}
+      </div>
+    </div>
+  `;
+}
+
+function filterHubProjects(statusKey) {
+  currentHubFilter = statusKey;
+  document.querySelectorAll('.hub-project-card').forEach(card => {
+    if (statusKey === 'ALL') {
+      card.style.display = '';
+    } else {
+      card.style.display = card.classList.contains(statusKey) ? '' : 'none';
+    }
+  });
+  // Update active pill styling
+  document.querySelectorAll('#welcomeHubView .glossary-filter-pill').forEach(btn => {
+    const oc = btn.getAttribute('onclick') || '';
+    btn.classList.toggle('active', oc.includes(`'${statusKey}'`));
+  });
+}
+
+// ============================================================================
+// 12. INTERACTIVE LIVE AI UNDERWRITING COPILOT CHAT DRAWER
+// ============================================================================
+function openAICopilot() {
+  const drawer = document.getElementById('aiCopilotDrawer');
+  const backdrop = document.getElementById('aiCopilotBackdrop');
+  if (!drawer) return;
+  aiCopilotOpen = true;
+  drawer.classList.add('open');
+  if (backdrop) backdrop.classList.add('open');
+  const proj = getActiveProject();
+  const m = proj ? computeDCCSWCM(proj) : null;
+  syncCopilotProjectContext(proj, m);
+  setTimeout(() => {
+    const inp = document.getElementById('aiCopilotInput');
+    if (inp) inp.focus();
+  }, 150);
+}
+
+function closeAICopilot() {
+  const drawer = document.getElementById('aiCopilotDrawer');
+  const backdrop = document.getElementById('aiCopilotBackdrop');
+  aiCopilotOpen = false;
+  if (drawer) drawer.classList.remove('open');
+  if (backdrop) backdrop.classList.remove('open');
+}
+
+function clearAICopilotHistory() {
+  const proj = getActiveProject();
+  if (!proj) return;
+  aiCopilotHistories[proj.id] = [];
+  syncCopilotProjectContext(proj, computeDCCSWCM(proj));
+  showToast('Riwayat percakapan Copilot dibersihkan.');
+}
+
+function syncCopilotProjectContext(proj, m) {
+  const titleEl = document.getElementById('aiCopilotContextBadge');
+  const chipsEl = document.getElementById('aiCopilotQuickChips');
+  const bodyEl = document.getElementById('aiCopilotMessages');
+  if (!bodyEl) return;
+
+  if (!proj) {
+    if (titleEl) titleEl.textContent = 'Belum ada kasus aktif';
+    if (chipsEl) chipsEl.innerHTML = '';
+    bodyEl.innerHTML = '<div style="text-align:center; padding:2rem 1rem; color:#64748b; font-size:0.8rem;">Pilih atau buat proyek analisa terlebih dahulu untuk berdiskusi dengan ASCA AI Copilot.</div>';
+    return;
+  }
+
+  if (titleEl) {
+    titleEl.textContent = `${proj.companyName} (${m && m.hasFinancials ? `Rating ${m.shortGrade} • ${m.score}/100` : 'Belum Ada Lapkeu'})`;
+  }
+
+  if (chipsEl) {
+    const prompts = [
+      `Mengapa rating ${proj.companyName} adalah ${m?.shortGrade || '-'} dan 3 langkah tercepat menaikkan skornya?`,
+      `Apakah tarif IJP ${m?.ijpRate || '-'} menutup Expected Loss (EL) untuk kasus ini?`,
+      `Buatkan draft surat/email klarifikasi resmi ke ${proj.bankName || 'Bank Mitra'} terkait temuan kritis debitur ini.`,
+      `Simulasikan dampak jika omzet turun 20% dan piutang (DOR) melambat +30 hari.`,
+      `Susun 5 argumen kuat untuk paparan Komite Pemutus Asuransi Kredit.`
+    ];
+    chipsEl.innerHTML = prompts.map((p, idx) => `
+      <button type="button" class="ai-chip-btn" onclick="sendAICopilotMessage(${JSON.stringify(p).replace(/"/g, '&quot;')})">${idx === 0 ? 'Bedah Rating' : (idx === 1 ? 'Cek Aktuaria EL vs IJP' : (idx === 2 ? 'Draft Email ke Bank' : (idx === 3 ? 'Simulasi Shock -20%' : 'Argumen Komite')))}</button>
+    `).join('');
+  }
+
+  const history = aiCopilotHistories[proj.id] || [];
+  if (history.length === 0) {
+    bodyEl.innerHTML = `
+      <div class="ai-msg ai-msg-assistant">
+        <div class="ai-msg-meta">ASCA AI Credit Copilot</div>
+        <div>Halo! Saya sudah membaca seluruh data riil <strong>${escapeHtmlSafe(proj.companyName)}</strong> (${escapeHtmlSafe(proj.sector || '-')}, Plafond ${fmtRp(proj.requestedPlafond, true)}, Bank ${escapeHtmlSafe(proj.bankName || '-')}). Silakan ajukan pertanyaan apapun — mulai dari bedah rasio forensik, simulasi <em>what-if</em>, negosiasi covenants, hingga penyusunan draft surat ke bank mitra.</div>
+      </div>
+    `;
+  } else {
+    bodyEl.innerHTML = history.map((msg, idx) => `
+      <div class="ai-msg ${msg.role === 'user' ? 'ai-msg-user' : 'ai-msg-assistant'}">
+        <div class="ai-msg-meta">
+          <span>${msg.role === 'user' ? 'Anda (Underwriter)' : `ASCA AI Copilot ${msg.model ? `• ${escapeHtmlSafe(msg.model)}` : ''}`}</span>
+          ${msg.role === 'assistant' ? `<button type="button" onclick="appendCopilotReplyToNotes(${idx})" style="background:none; border:none; color:#0284c7; cursor:pointer; font-size:0.65rem; font-weight:700; text-decoration:underline;">+ Ke Catatan Nota</button>` : ''}
+        </div>
+        <div>${msg.role === 'user' ? escapeHtmlSafe(msg.text) : renderSimpleMarkdown(msg.text)}</div>
+      </div>
+    `).join('');
+  }
+  bodyEl.scrollTop = bodyEl.scrollHeight;
+}
+
+function appendCopilotReplyToNotes(msgIdx) {
+  const proj = getActiveProject();
+  if (!proj) return;
+  const history = aiCopilotHistories[proj.id] || [];
+  const msg = history[msgIdx];
+  if (!msg) return;
+  proj.customNotes = proj.customNotes ? (proj.customNotes + '\n\n[Copilot Insight]\n' + msg.text) : ('[Copilot Insight]\n' + msg.text);
+  saveProjectsToStorage();
+  const m = computeDCCSWCM(proj);
+  renderCaseStudyQATab(proj, m);
+  renderPrintableReport(proj, m);
+  showToast('Jawaban AI Copilot ditambahkan ke Catatan Underwriter!');
+}
+
+async function sendAICopilotMessage(presetText = null) {
+  const proj = getActiveProject();
+  if (!proj) {
+    showToast('Pilih proyek analisa terlebih dahulu.');
+    return;
+  }
+  if (aiCopilotInFlight) return;
+
+  const inp = document.getElementById('aiCopilotInput');
+  const userMsg = (presetText !== null ? presetText : (inp?.value || '')).trim();
+  if (!userMsg) return;
+  if (inp && presetText === null) inp.value = '';
+
+  if (!aiCopilotHistories[proj.id]) aiCopilotHistories[proj.id] = [];
+  aiCopilotHistories[proj.id].push({ role: 'user', text: userMsg });
+
+  const m = computeDCCSWCM(proj);
+  const q = m && m.hasFinancials ? computeForensicQuantSuite(proj, m) : null;
+  syncCopilotProjectContext(proj, m);
+
+  const bodyEl = document.getElementById('aiCopilotMessages');
+  if (bodyEl) {
+    const typing = document.createElement('div');
+    typing.id = 'aiCopilotTyping';
+    typing.className = 'ai-msg ai-msg-assistant';
+    typing.innerHTML = '<div class="ai-msg-meta">ASCA AI Copilot</div><div style="color:#64748b; font-style:italic;">Sedang menghitung &amp; merumuskan jawaban berbasis data riil...</div>';
+    bodyEl.appendChild(typing);
+    bodyEl.scrollTop = bodyEl.scrollHeight;
+  }
+
+  aiCopilotInFlight = true;
+  try {
+    const dossier = m && m.hasFinancials ? buildCompleteDebtorDossier(proj, m, q) : { profil_debitur: proj };
+    const sysInst = `Anda adalah ASCA AI Copilot, asisten senior underwriting asuransi kredit PT Askrindo (Persero).
+Jawab pertanyaan underwriter dalam Bahasa Indonesia yang cerdas, tajam, ringkas namun substantif, dan 100% mengacu pada angka riil dari data debitur berikut:
+
+${JSON.stringify(dossier)}
+
+Aturan:
+- Selalu sebutkan angka nyata (Rp, %, hari, rasio) dari data debitur saat berargumen.
+- Jika diminta simulasi what-if, hitung angka proyeksinya secara matematis dan tampilkan perbandingan Sebelum vs Sesudah.
+- Jika diminta draft surat/email/argumen komite, tulis dalam format korporat formal PT Askrindo yang siap pakai.`;
+
+    const recentTurns = aiCopilotHistories[proj.id].slice(-8).map(turn => ({
+      role: turn.role === 'user' ? 'user' : 'model',
+      parts: [{ text: turn.text }]
+    }));
+
+    const res = await callGeminiAI(recentTurns, {
+      expectJson: false,
+      temperature: 0.4,
+      maxOutputTokens: 2048,
+      systemInstruction: sysInst
+    });
+
+    aiCopilotHistories[proj.id].push({ role: 'assistant', text: res.text, model: res.modelUsed });
+  } catch (err) {
+    aiCopilotHistories[proj.id].push({
+      role: 'assistant',
+      text: `Maaf, terjadi kendala koneksi AI: ${err.message || 'Unknown error'}. Silakan coba lagi atau periksa konfigurasi Gemini API Key di Pengaturan Akun.`
+    });
+  } finally {
+    aiCopilotInFlight = false;
+    syncCopilotProjectContext(proj, m);
+  }
+}
+
+// ============================================================================
+// 13. AI ENGINE SETTINGS (CUSTOM GEMINI API KEY & LIVE CONNECTION TEST)
+// ============================================================================
+function saveCustomGeminiApiKey() {
+  const inp = document.getElementById('inp_customGeminiApiKey');
+  const statusEl = document.getElementById('geminiKeyStatusMsg');
+  if (!inp) return;
+  const val = inp.value.trim();
+  if (val) {
+    localStorage.setItem('gemini_api_key', val);
+    if (statusEl) statusEl.innerHTML = '<span style="color:#15803d; font-weight:700;">API Key pribadi tersimpan! Sistem akan memprioritaskan key Anda.</span>';
+    showToast('Gemini API Key pribadi berhasil disimpan.');
+  } else {
+    localStorage.removeItem('gemini_api_key');
+    if (statusEl) statusEl.innerHTML = '<span style="color:#0369a1; font-weight:700;">Kembali menggunakan Built-In Gemini API Key ASCA.</span>';
+    showToast('Menggunakan Built-In Gemini API Key ASCA.');
+  }
+}
+
+async function testGeminiAIConnection() {
+  const statusEl = document.getElementById('geminiKeyStatusMsg');
+  if (statusEl) statusEl.innerHTML = '<span style="color:#0284c7; font-weight:700;">Menguji koneksi live ke Google Gemini API...</span>';
+  try {
+    const res = await callGeminiAI(
+      [{ role: 'user', parts: [{ text: 'Balas JSON saja: {"status":"OK"}' }] }],
+      { expectJson: true, timeoutMs: 12000, maxOutputTokens: 64 }
+    );
+    if (statusEl) {
+      statusEl.innerHTML = `<span style="color:#15803d; font-weight:800;">Terhubung Live! Model aktif: ${escapeHtmlSafe(res.modelUsed)} (${res.latencyMs} ms)</span>`;
+    }
+    showToast(`Koneksi Live Gemini AI OK (${res.modelUsed} • ${res.latencyMs} ms)!`);
+  } catch (err) {
+    if (statusEl) {
+      statusEl.innerHTML = `<span style="color:#dc2626; font-weight:700;">Gagal: ${escapeHtmlSafe(err.message)}</span>`;
+    }
+  }
+}
+
+// Pre-fill custom API key field whenever User Settings modal opens
+document.addEventListener('click', (e) => {
+  if (e.target && e.target.closest && e.target.closest('[onclick*="openUserSettingsModal"]')) {
+    setTimeout(() => {
+      const inp = document.getElementById('inp_customGeminiApiKey');
+      if (inp) inp.value = localStorage.getItem('gemini_api_key') || '';
+    }, 60);
+  }
+});
+
+// Close Copilot on ESC
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && aiCopilotOpen) {
+    closeAICopilot();
+  }
+});

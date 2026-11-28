@@ -686,10 +686,10 @@ Pastikan forensic_findings berisi 4-6 item, financial_covenants berisi 4-5 item,
         temperature: 0.25,
         maxOutputTokens: 4500,
         systemInstruction: systemPrompt,
-        onModelAttempt: (mdl) => {
+        onModelAttempt: () => {
           renderAIIntelligenceTab(proj, m, {
             loading: true,
-            step: `Menghubungi Neural Credit Engine (${mdl}) untuk membedah data ${proj.companyName}...`
+            step: `Menghubungi ASCA Neural Credit Engine untuk membedah data ${proj.companyName}...`
           });
         }
       }
@@ -725,7 +725,7 @@ Pastikan forensic_findings berisi 4-6 item, financial_covenants berisi 4-5 item,
     renderCaseStudyQATab(proj, m);
     renderPrintableReport(proj, m);
     renderProjectList();
-    showToast(`Analisa AI Mendalam selesai (${res.modelUsed} • ${(res.latencyMs / 1000).toFixed(1)} dtk)!`);
+    showToast(`Analisa ASCA Cognitive AI selesai (${(res.latencyMs / 1000).toFixed(1)} dtk)!`);
   } catch (err) {
     console.error('[ASCA AI] Error:', err);
     aiAnalysisInFlight = false;
@@ -1129,7 +1129,7 @@ function renderAIIntelligenceTab(proj, m, uiState = {}) {
           <div style="flex:1; min-width:260px;">
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
               <span style="display:inline-flex; align-items:center; gap:4px; background:rgba(56,189,248,0.18); color:#bae6fd; border:1px solid rgba(56,189,248,0.4); font-size:0.66rem; font-weight:800; padding:2px 9px; border-radius:99px;">
-                ${AI_ICONS.sparkle} LIVE AI SYNTHESIS &bull; ${escapeHtmlSafe(cached.modelUsed)} (${((cached.latencyMs || 0) / 1000).toFixed(1)}s)
+                ${AI_ICONS.sparkle} ASCA COGNITIVE AI &bull; LIVE SYNTHESIS (${((cached.latencyMs || 0) / 1000).toFixed(1)}s)
               </span>
               <span style="background:${pStyle.bg}; color:${pStyle.color}; border:1px solid ${pStyle.border}; font-size:0.66rem; font-weight:900; padding:2px 9px; border-radius:99px;">
                 ${pStyle.label}
@@ -1379,7 +1379,7 @@ function copyAINarrativeToNotes() {
   const proj = getActiveProject();
   if (!proj || !proj.aiAnalysis?.data) return;
   const ai = proj.aiAnalysis.data;
-  const txt = `[AI Underwriting Synthesis - ${proj.aiAnalysis.modelUsed}]\nVerdict: ${ai.ai_verdict} (${ai.ai_risk_posture})\n${ai.memo_narrative_formal || ai.executive_summary || ''}`;
+  const txt = `[Opini Sintesis ASCA Cognitive AI]\nVerdict: ${ai.ai_verdict} (${ai.ai_risk_posture})\n${ai.memo_narrative_formal || ai.executive_summary || ''}`;
   proj.customNotes = proj.customNotes ? (proj.customNotes + '\n\n' + txt) : txt;
   saveProjectsToStorage();
   const m = computeDCCSWCM(proj);
@@ -1510,7 +1510,7 @@ function renderRekomendasiAIBoxHTML(proj, m) {
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.45rem;">
         <div style="display:flex; align-items:center; gap:6px; font-weight:800; font-size:0.82rem; color:#1e3a8a;">
           ${AI_ICONS.sparkle}
-          <span>Sintesis AI Underwriting (${escapeHtmlSafe(cached.modelUsed)}) &mdash; ${escapeHtmlSafe(ai.ai_verdict)}</span>
+          <span>Sintesis ASCA Cognitive AI &mdash; ${escapeHtmlSafe(ai.ai_verdict)}</span>
         </div>
         <div style="display:flex; gap:0.35rem;">
           <button type="button" class="btn btn-outline btn-xs" onclick="switchTab('tab-ai-intel')">Lihat Full AI Report &raquo;</button>
@@ -1559,7 +1559,7 @@ function renderPrintableAIOpinionHTML(proj, m) {
     ${ai ? `
       <div style="background:#f8fafc; border:1px solid #cbd5e1; border-left:3.5px solid #1d4ed8; border-radius:6px; padding:0.5rem 0.7rem; margin-bottom:0.6rem; font-size:0.69rem; line-height:1.45; color:#1e293b;">
         <div style="font-weight:800; color:#1e3a8a; margin-bottom:3px;">
-          Opini Sintesis ASCA Cognitive AI (${escapeHtmlSafe(cached.modelUsed)} &bull; Verdict: ${escapeHtmlSafe(ai.ai_verdict)}):
+          Opini Sintesis ASCA Cognitive AI &mdash; Verdict: ${escapeHtmlSafe(ai.ai_verdict)}:
         </div>
         <div>${renderSimpleMarkdown(ai.memo_narrative_formal || ai.executive_summary)}</div>
       </div>
@@ -1700,7 +1700,7 @@ function syncCopilotProjectContext(proj, m) {
     bodyEl.innerHTML = history.map((msg, idx) => `
       <div class="ai-msg ${msg.role === 'user' ? 'ai-msg-user' : 'ai-msg-assistant'}">
         <div class="ai-msg-meta">
-          <span>${msg.role === 'user' ? 'Anda (Underwriter)' : `ASCA AI Copilot ${msg.model ? `• ${escapeHtmlSafe(msg.model)}` : ''}`}</span>
+          <span>${msg.role === 'user' ? 'Anda (Underwriter)' : 'ASCA AI Copilot'}</span>
           ${msg.role === 'assistant' ? `<button type="button" onclick="appendCopilotReplyToNotes(${idx})" style="background:none; border:none; color:#0284c7; cursor:pointer; font-size:0.65rem; font-weight:700; text-decoration:underline;">+ Ke Catatan Nota</button>` : ''}
         </div>
         <div>${msg.role === 'user' ? escapeHtmlSafe(msg.text) : renderSimpleMarkdown(msg.text)}</div>
@@ -1819,9 +1819,9 @@ async function testGeminiAIConnection() {
       { expectJson: true, timeoutMs: 12000, maxOutputTokens: 64 }
     );
     if (statusEl) {
-      statusEl.innerHTML = `<span style="color:#15803d; font-weight:800;">Terhubung Live! Model aktif: ${escapeHtmlSafe(res.modelUsed)} (${res.latencyMs} ms)</span>`;
+      statusEl.innerHTML = `<span style="color:#15803d; font-weight:800;">Terhubung Live! ASCA AI Engine Aktif (${res.latencyMs} ms)</span>`;
     }
-    showToast(`Koneksi Live Gemini AI OK (${res.modelUsed} • ${res.latencyMs} ms)!`);
+    showToast(`Koneksi ASCA Live AI Engine OK (${res.latencyMs} ms)!`);
   } catch (err) {
     if (statusEl) {
       statusEl.innerHTML = `<span style="color:#dc2626; font-weight:700;">Gagal: ${escapeHtmlSafe(err.message)}</span>`;

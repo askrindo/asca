@@ -31,6 +31,7 @@ const AI_ICONS = {
   chat: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
   send: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>',
   copy: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+  lock: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
   target: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>',
   search: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>',
   chart: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>',
@@ -68,27 +69,101 @@ function renderSimpleMarkdown(md) {
 }
 
 // ============================================================================
-// 2. DATA FINGERPRINT HASH (DETECTS REAL-TIME INPUT CHANGES)
+// 2. DATA FINGERPRINT HASH (STRICT CHANGE DETECTION FOR CONSISTENT AI OUTPUT)
 // ============================================================================
+function normalizeFinForHash(finObj) {
+  const out = {};
+  if (!finObj || typeof finObj !== 'object') return out;
+  Object.keys(finObj).sort().forEach((k) => {
+    const v = Number(finObj[k]);
+    if (!isNaN(v) && v !== 0) {
+      out[k] = Math.round(v * 100) / 100;
+    }
+  });
+  return out;
+}
+
+function normalizeMapForHash(mapObj) {
+  const out = {};
+  if (!mapObj || typeof mapObj !== 'object') return out;
+  Object.keys(mapObj).sort().forEach((k) => {
+    const v = mapObj[k];
+    if (v !== undefined && v !== null && v !== '') {
+      out[k] = String(v).trim();
+    }
+  });
+  return out;
+}
+
 function computeProjectDataFingerprint(proj) {
   if (!proj) return '';
+  const nStr = (v) => String(v == null ? '' : v).trim();
+  const nNum = (v) => {
+    const n = Number(v);
+    return isNaN(n) ? 0 : Math.round(n * 1000) / 1000;
+  };
+  const negNewsTitles = Array.isArray(proj.googleNewsItems)
+    ? proj.googleNewsItems.filter((it) => it && it.status === 'negative').map((it) => nStr(it.title)).sort()
+    : [];
+
   const payload = JSON.stringify({
-    c: proj.companyName, s: proj.sector, ct: proj.city, e: proj.estYear,
-    b: proj.bankName, f: proj.facilityType, p: proj.requestedPlafond,
-    u: proj.usdAmount, fx: proj.fxRate, st: proj.scfTenorDays, kt: proj.kmkTenorDays,
-    ir: proj.interestRate, pm: proj.procurementMethod, bd: proj.businessDesc,
-    cd: [proj.claimedDOR, proj.claimedDOI, proj.claimedDOP],
-    f22: proj.fin22, f23: proj.fin23,
-    au: proj.auditStatus, as: proj.associationStatus, an: proj.associationName,
-    sp: proj.sippStatus, nn: proj.negativeNews, sl: proj.slikStatus,
-    ov: proj.fiveCOverrides, rov: proj.ratioOverrides,
-    col: [proj.collateralPrimaryVal, proj.collateralAdditionalVal, proj.collateralAdditionalLiquidationVal]
+    c: nStr(proj.companyName),
+    s: nStr(proj.sector),
+    ct: nStr(proj.city),
+    e: nNum(proj.estYear),
+    y1: nNum(proj.year1 || 2022),
+    y2: nNum(proj.year2 || 2023),
+    b: nStr(proj.bankName),
+    f: nStr(proj.facilityType),
+    p: nNum(proj.requestedPlafond),
+    u: nNum(proj.usdAmount),
+    fx: nNum(proj.fxRate),
+    pk: nNum(proj.pkMonths),
+    st: nNum(proj.scfTenorDays),
+    kt: nNum(proj.kmkTenorDays),
+    ir: nNum(proj.interestRate),
+    pm: nStr(proj.procurementMethod),
+    bd: nStr(proj.businessDesc),
+    cd: [nNum(proj.claimedDOR), nNum(proj.claimedDOI), nNum(proj.claimedDOP)],
+    f22: normalizeFinForHash(proj.fin22),
+    f23: normalizeFinForHash(proj.fin23),
+    au: [nStr(proj.auditStatus), nStr(proj.auditorKapName), nStr(proj.auditorOpinion)],
+    as: [nStr(proj.associationStatus), nStr(proj.associationName), nStr(proj.associationMemberNo), nStr(proj.associationNotes)],
+    sp: nStr(proj.sippStatus),
+    nn: nStr(proj.negativeNews),
+    nnt: negNewsTitles,
+    sl: nStr(proj.slikStatus),
+    dh: nStr(proj.defaultHistory),
+    ov: normalizeMapForHash(proj.fiveCOverrides),
+    rov: normalizeMapForHash(proj.ratioOverrides),
+    mg: [nStr(proj.manualGradeOverride || 'AUTO'), nStr(proj.overrideReason)],
+    bs: [nNum(proj.burnStressOpexGrowth), !!proj.burnStressCollectionFreeze],
+    cf: [nNum(proj.cfProjDOR), nNum(proj.cfProjGPM), nNum(proj.cfProjGrowth), nStr(proj.cfProjRepaymentType)],
+    col: [
+      nStr(proj.collateralPrimaryType), nNum(proj.collateralPrimaryVal), nStr(proj.collateralPrimaryBinding), nStr(proj.collateralPrimaryDesc),
+      nStr(proj.collateralAdditionalType), nNum(proj.collateralAdditionalVal), nNum(proj.collateralAdditionalLiquidationVal),
+      nStr(proj.collateralAdditionalBinding), nStr(proj.collateralAdditionalDesc),
+      nStr(proj.collateralAppraisalStatus), nStr(proj.collateralOwnershipStatus)
+    ],
+    q5c: [
+      !!proj.isTakeOverCredit, nNum(proj.sectorNpl), nStr(proj.reinsuranceSupport),
+      nStr(proj.companyStatus), nStr(proj.groupCategory), nStr(proj.shareholderChange),
+      nStr(proj.mgmtExperience), nStr(proj.mgmtCapability), nNum(proj.completedProjectsCount),
+      nStr(proj.supplierSupport), nStr(proj.externalRatingAward), nStr(proj.otherBizExperience),
+      nStr(proj.askrindoHistory), nNum(proj.askrindoCustYears), nStr(proj.askrindoClaimHistory), nStr(proj.askrindoPremiumHistory)
+    ]
   });
-  let hash = 5381;
+
+  // Dual 32-bit FNV-1a + DJB2 hash for virtually zero collision risk
+  let h1 = 5381;
+  let h2 = 2166136261;
   for (let i = 0; i < payload.length; i++) {
-    hash = ((hash << 5) + hash) ^ payload.charCodeAt(i);
+    const ch = payload.charCodeAt(i);
+    h1 = ((h1 << 5) + h1) ^ ch;
+    h2 ^= ch;
+    h2 = Math.imul(h2, 16777619);
   }
-  return 'fp-' + (hash >>> 0).toString(16);
+  return 'fp2-' + (h1 >>> 0).toString(16) + '-' + (h2 >>> 0).toString(16);
 }
 
 // ============================================================================
@@ -588,9 +663,11 @@ async function runRealAIUnderwritingAnalysis(forceRefresh = false) {
   }
 
   const fp = computeProjectDataFingerprint(proj);
-  if (!forceRefresh && proj.aiAnalysis && proj.aiAnalysis.fingerprint === fp) {
-    showToast('Analisa AI sudah sinkron dengan data terbaru. Klik "Analisa Ulang" jika ingin regenerasi.');
-    switchTab('tab-ai-intel');
+  // STRICT CONSISTENCY LOCK: Jangan ubah hasil analisa AI apabila tidak ada penambahan/perubahan data input
+  if (proj.aiAnalysis && proj.aiAnalysis.data && proj.aiAnalysis.fingerprint === fp) {
+    showToast('Tidak ada perubahan data input — Hasil Analisa AI tetap terkunci & konsisten.');
+    renderAIIntelligenceTab(proj, m);
+    renderDashboardAIEnhancements(proj, m);
     return;
   }
 
@@ -717,7 +794,7 @@ Pastikan forensic_findings berisi 4-6 item, financial_covenants berisi 4-5 item,
       data: parsed
     };
 
-    saveProjectsToStorage();
+    saveProjectsToStorage(true);
     aiAnalysisInFlight = false;
 
     renderAIIntelligenceTab(proj, m);
@@ -1359,10 +1436,17 @@ function renderAIIntelligenceTab(proj, m, uiState = {}) {
         </h2>
       </div>
       <div style="display:flex; gap:0.5rem; align-items:center; flex-wrap:wrap;">
-        <button type="button" class="btn-ai-glow" onclick="runRealAIUnderwritingAnalysis(true)" ${uiState.loading ? 'disabled' : ''}>
-          ${AI_ICONS.sparkle}
-          <span>${ai ? 'Perbarui Analisa AI' : 'Jalankan Analisa AI'}</span>
-        </button>
+        ${ai && isFresh ? `
+          <button type="button" class="btn btn-light" onclick="runRealAIUnderwritingAnalysis(false)" title="Analisa AI terkunci agar tetap konsisten. Tombol pembaruan akan aktif otomatis bila ada perubahan atau penambahan data input." style="background:rgba(16,185,129,0.2); border:1px solid rgba(110,231,183,0.55); color:#d1fae5; font-weight:800; display:inline-flex; align-items:center; gap:6px; padding:0.45rem 0.9rem;">
+            ${AI_ICONS.lock}
+            <span>Analisa AI Terkunci (Data Sama)</span>
+          </button>
+        ` : `
+          <button type="button" class="btn-ai-glow" onclick="runRealAIUnderwritingAnalysis(false)" ${uiState.loading ? 'disabled' : ''}>
+            ${AI_ICONS.sparkle}
+            <span>${ai ? 'Perbarui Analisa AI (Data Berubah)' : 'Jalankan Analisa AI'}</span>
+          </button>
+        `}
         <button type="button" class="btn btn-light" onclick="openAICopilot()" style="font-weight:700; display:inline-flex; align-items:center; gap:6px; padding:0.45rem 0.9rem;">
           ${AI_ICONS.chat}
           <span>Tanya AI Copilot</span>
@@ -1428,10 +1512,17 @@ function renderDashboardAIEnhancements(proj, m) {
         </div>
       </div>
       <div style="display:flex; gap:0.45rem; align-items:center; flex-shrink:0; flex-wrap:wrap;">
-        <button type="button" class="btn-ai-glow btn-sm" onclick="runRealAIUnderwritingAnalysis(true)" ${aiAnalysisInFlight ? 'disabled' : ''}>
-          ${AI_ICONS.sparkle}
-          <span>${aiAnalysisInFlight ? 'Menganalisa...' : (ai ? 'Perbarui AI' : 'Analisa AI Mendalam')}</span>
-        </button>
+        ${ai && isFresh ? `
+          <button type="button" class="btn btn-light btn-sm" onclick="switchTab('tab-ai-intel')" title="Hasil Analisa AI sudah konsisten dengan data input terkini. Tidak ada perubahan data." style="background:rgba(16,185,129,0.22); border:1px solid rgba(110,231,183,0.5); color:#d1fae5; font-weight:800; display:inline-flex; align-items:center; gap:5px;">
+            ${AI_ICONS.lock}
+            <span>AI Terkunci (Sinkron)</span>
+          </button>
+        ` : `
+          <button type="button" class="btn-ai-glow btn-sm" onclick="runRealAIUnderwritingAnalysis(false)" ${aiAnalysisInFlight ? 'disabled' : ''}>
+            ${AI_ICONS.sparkle}
+            <span>${aiAnalysisInFlight ? 'Menganalisa...' : (ai ? 'Perbarui AI (Data Berubah)' : 'Analisa AI Mendalam')}</span>
+          </button>
+        `}
         <button type="button" class="btn btn-light btn-sm" onclick="switchTab('tab-ai-intel')" style="font-weight:700;">
           Buka AI Intelligence &raquo;
         </button>
@@ -1487,18 +1578,20 @@ function renderDashboardAIEnhancements(proj, m) {
 function renderRekomendasiAIBoxHTML(proj, m) {
   const cached = proj.aiAnalysis && proj.aiAnalysis.data ? proj.aiAnalysis : null;
   const ai = cached ? cached.data : null;
+  const fp = computeProjectDataFingerprint(proj);
+  const isFresh = cached && cached.fingerprint === fp;
   if (!ai) {
     return `
       <div style="background:linear-gradient(135deg, #0a2540 0%, #1e3a8a 100%); color:#fff; border-radius:8px; padding:0.75rem 1rem; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.6rem;">
         <div>
           <div style="font-size:0.78rem; font-weight:800; display:flex; align-items:center; gap:6px;">
-            ${AI_ICONS.sparkle} <span>Aktifkan Rekomendasi &amp; Covenants Berbasis Live AI (Gemini)</span>
+            ${AI_ICONS.sparkle} <span>Aktifkan Rekomendasi &amp; Covenants Berbasis ASCA Cognitive AI</span>
           </div>
           <div style="font-size:0.7rem; color:#bfdbfe; margin-top:2px;">
             Hasilkan rekomendasi covenants, strategi pricing IJP, dan pertanyaan komite yang 100% dirumuskan AI dari data riil ${escapeHtmlSafe(proj.companyName)}.
           </div>
         </div>
-        <button type="button" class="btn-ai-glow btn-sm" onclick="runRealAIUnderwritingAnalysis(true)">
+        <button type="button" class="btn-ai-glow btn-sm" onclick="runRealAIUnderwritingAnalysis(false)">
           ${AI_ICONS.sparkle} <span>Generate Analisa AI</span>
         </button>
       </div>
@@ -1512,9 +1605,11 @@ function renderRekomendasiAIBoxHTML(proj, m) {
           ${AI_ICONS.sparkle}
           <span>Sintesis ASCA Cognitive AI &mdash; ${escapeHtmlSafe(ai.ai_verdict)}</span>
         </div>
-        <div style="display:flex; gap:0.35rem;">
+        <div style="display:flex; gap:0.35rem; align-items:center;">
           <button type="button" class="btn btn-outline btn-xs" onclick="switchTab('tab-ai-intel')">Lihat Full AI Report &raquo;</button>
-          <button type="button" class="btn btn-primary btn-xs" onclick="runRealAIUnderwritingAnalysis(true)">Refresh AI</button>
+          ${isFresh
+            ? `<span style="display:inline-flex; align-items:center; gap:4px; font-size:0.66rem; font-weight:800; color:#15803d; background:#dcfce7; border:1px solid #86efac; padding:2px 8px; border-radius:4px;" title="Analisa AI terkunci konsisten dengan data input saat ini.">${AI_ICONS.lock} Terkunci (Data Sama)</span>`
+            : `<button type="button" class="btn btn-primary btn-xs" onclick="runRealAIUnderwritingAnalysis(false)">Perbarui AI (Data Berubah)</button>`}
         </div>
       </div>
       <div style="font-size:0.76rem; color:#0f172a; font-weight:700; margin-bottom:4px;">${escapeHtmlSafe(ai.executive_headline)}</div>

@@ -2098,6 +2098,7 @@ input[type="range"] {
     text-decoration: none !important;
     color: inherit !important;
     background: transparent !important;
+    cursor: default !important;
   }
   .app-layout, .app-layout.sidebar-collapsed {
     display: block !important;
@@ -3072,10 +3073,10 @@ input:-webkit-autofill {
   border-bottom: 1.5px dotted #0284c7;
   cursor: help;
   position: relative;
-  display: inline-block;
+  display: inline;
   color: inherit;
   font-weight: inherit;
-  transition: all 0.15s ease-in-out;
+  transition: color 0.15s ease-in-out, background-color 0.15s ease-in-out;
   text-decoration: none;
 }
 
@@ -3112,6 +3113,7 @@ input:-webkit-autofill {
   opacity: 1;
   visibility: visible;
   transform: translateY(0);
+  pointer-events: auto;
 }
 
 .asca-tt-header {

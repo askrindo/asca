@@ -3366,7 +3366,7 @@ const ASKRINDO_5C_CATALOG = [
     categoryLabel: '5. Collateral',
     weight: 0.050,
     name: 'Apakah terdapat Dukungan Reasuransi (treaty/fakultatif)',
-    desc: 'Ketersediaan retrofesi dan kapasitas treaty penjaminan reasuransi PT Askrindo.',
+    desc: 'Ketersediaan retrosesi dan kapasitas treaty penjaminan reasuransi PT Askrindo.',
     options: [
       { key: 'A', text: 'Ya', score: 100 },
       { key: 'B', text: 'Tidak ada informasi', score: 50 },
@@ -5747,7 +5747,7 @@ function render5CTab(proj, m) {
             <tfoot>
               <tr style="background:#f8fafc; font-weight:800; border-top:2px solid #cbd5e1;">
                 <td colspan="2" style="text-align:right; padding:8px 12px; color:var(--askrindo-navy);">
-                  TOTAL SKOR TERTINBANG 5C (SKALA 0 - 100):
+                  TOTAL SKOR TERTIMBANG 5C (SKALA 0 - 100):
                 </td>
                 <td style="text-align:center; color:var(--askrindo-navy);">
                   100%

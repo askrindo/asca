@@ -3997,22 +3997,61 @@ input:-webkit-autofill {
 }
 
 
-/* Case Banner 3-Action Grid (Analisa AI + Simpan + Cetak / PDF) */
+/* Case Banner 4-Action 2x2 Grid (Analisa AI + Review Analisa / Simpan + Cetak / PDF) */
 .case-banner-btn-group {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 0.38rem;
   align-content: center;
   flex-shrink: 0;
-  min-width: 224px;
+  min-width: 248px;
 }
 
 .case-banner-btn-group .btn-banner-ai {
-  grid-column: 1 / -1;
   width: 100%;
   min-height: 34px;
-  padding: 0.38rem 0.95rem;
-  font-size: 0.78rem;
+  padding: 0.36rem 0.78rem;
+  font-size: 0.76rem;
+  white-space: nowrap;
+}
+
+.btn-banner-review {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.38rem;
+  min-height: 34px;
+  padding: 0.36rem 0.78rem;
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: #ffffff !important;
+  background: linear-gradient(135deg, #0c345c 0%, #1e40af 100%);
+  border: 1px solid #3b82f6;
+  border-radius: 7px;
+  cursor: pointer;
+  box-shadow: 0 3px 10px rgba(30, 64, 175, 0.28);
+  transition: all 0.18s ease;
+  white-space: nowrap;
+  width: 100%;
+}
+
+.btn-banner-review:hover:not(:disabled) {
+  background: linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%);
+  transform: translateY(-1px);
+  box-shadow: 0 5px 14px rgba(30, 64, 175, 0.4);
+}
+
+.btn-banner-review.active {
+  background: linear-gradient(135deg, #0369a1 0%, #0284c7 100%);
+  border-color: #7dd3fc;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.45), 0 4px 12px rgba(2, 132, 199, 0.4);
+}
+
+.btn-banner-review:disabled,
+.btn-banner-review.disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
 }
 
 .case-banner-btn-group .btn-banner-compact {
@@ -4020,6 +4059,7 @@ input:-webkit-autofill {
   padding: 0.36rem 0.78rem !important;
   font-size: 0.76rem !important;
   width: 100%;
+  white-space: nowrap;
 }
 
 .btn-banner-print {
@@ -4054,11 +4094,8 @@ input:-webkit-autofill {
 
 @media (max-width: 768px) {
   .case-banner-btn-group {
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(2, 1fr);
     min-width: 0;
     width: 100%;
-  }
-  .case-banner-btn-group .btn-banner-ai {
-    grid-column: auto;
   }
 }

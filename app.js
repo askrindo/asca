@@ -9703,7 +9703,7 @@ function switchTab(tabId) {
   if (tabId !== 'tab-dashboard' && (!projects || projects.length === 0 || !getActiveProject())) {
     return;
   }
-  document.querySelectorAll('.tab-btn').forEach((btn) => {
+  document.querySelectorAll('.tab-btn, #btnReviewAnalisaBanner').forEach((btn) => {
     btn.classList.toggle('active', btn.getAttribute('data-tab') === tabId);
   });
   document.querySelectorAll('.tab-pane').forEach((pane) => {
@@ -10062,6 +10062,17 @@ function renderAll() {
     });
 
     switchTab('tab-dashboard');
+    const btnPrintBanner = document.getElementById('btnPrintReportBanner');
+    if (btnPrintBanner) {
+      btnPrintBanner.disabled = true;
+      btnPrintBanner.classList.add('disabled');
+    }
+    const btnRevBanner = document.getElementById('btnReviewAnalisaBanner');
+    if (btnRevBanner) {
+      btnRevBanner.disabled = true;
+      btnRevBanner.classList.add('disabled');
+      btnRevBanner.classList.remove('active');
+    }
     const btnPrint = document.getElementById('btnPrintReport');
     if (btnPrint) {
       btnPrint.disabled = true;
@@ -10138,6 +10149,16 @@ function renderAll() {
       btn.setAttribute('title', btn.dataset.originalTitle);
     }
   });
+  const btnPrintBanner = document.getElementById('btnPrintReportBanner');
+  if (btnPrintBanner) {
+    btnPrintBanner.disabled = false;
+    btnPrintBanner.classList.remove('disabled');
+  }
+  const btnRevBanner = document.getElementById('btnReviewAnalisaBanner');
+  if (btnRevBanner) {
+    btnRevBanner.disabled = false;
+    btnRevBanner.classList.remove('disabled');
+  }
   const btnPrint = document.getElementById('btnPrintReport');
   if (btnPrint) {
     btnPrint.disabled = false;

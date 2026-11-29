@@ -7,7 +7,7 @@
   <link rel="icon" type="image/png" href="favicon.png" />
   <link rel="shortcut icon" href="favicon.ico" />
   <link rel="apple-touch-icon" href="favicon.png" />
-  <link rel="stylesheet" href="styles.css?v=1794850000" />
+  <link rel="stylesheet" href="styles.css?v=1794860000" />
   <style id="login-critical-styles">
     /* Anti-Cache Guarantee for Enterprise Login Interface */
     .login-screen {
@@ -304,6 +304,10 @@
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z"/></svg>
                 <span>Analisa AI</span>
               </button>
+              <button type="button" class="btn btn-banner-review" id="btnReviewAnalisaBanner" data-tab="tab-report" onclick="switchTab('tab-report')" title="Buka Review Analisa &amp; Nota Underwriting Asuransi Kredit Final">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                <span>Review Analisa</span>
+              </button>
               <button type="button" class="btn btn-primary btn-save-analysis-global btn-banner-compact" id="btnSaveAnalysisGlobal" onclick="saveCurrentAnalysisGlobal()" title="Simpan seluruh berkas analisa ini ke Database Cloud">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
                 <span>Simpan</span>
@@ -354,9 +358,6 @@
         </button>
         <button class="tab-btn" data-tab="tab-case-qa" onclick="switchTab('tab-case-qa')" title="Critical Point Temuan, Paket Mitigasi &amp; Rekomendasi Asuransi Kredit">
           Rekomendasi
-        </button>
-        <button class="tab-btn" data-tab="tab-report" onclick="switchTab('tab-report')" title="Review Analisa &amp; Nota Underwriting Asuransi Kredit Final">
-          Review Analisa
         </button>
       </nav>
 
@@ -3112,7 +3113,7 @@
     </form>
   </aside>
 
-  <script charset="UTF-8" src="app.js?v=1794850000"></script>
+  <script charset="UTF-8" src="app.js?v=1794860000"></script>
   <script charset="UTF-8" src="ai-engine.js?v=1794850000"></script>
   <script charset="UTF-8" src="glossary-ext.js?v=1794850000"></script>
 </body>

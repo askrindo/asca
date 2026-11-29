@@ -734,6 +734,16 @@ Kembalikan HANYA objek JSON valid (tanpa markdown codefence) dengan struktur PER
     "recommended_plafond_strategy": "Strategi plafond, tranching, dan pembagian risiko spesifik dengan bank mitra",
     "pricing_commentary": "Evaluasi kecukupan indikasi tarif IJP terhadap Expected Loss (EL) & saran negosiasi premi / cash collateral",
     "conditions_precedent": ["Syarat wajib pra-penerbitan polis 1", "Syarat wajib 2", "Syarat wajib 3", "Syarat wajib 4"],
+    "conditional_approval_covenants": [
+      {
+        "title": "Judul syarat persetujuan bersyarat spesifik kasus ini",
+        "badge": "Target singkat (mis. Maks 50% | BEP IJP, HT >= 120%, GPM >= +14%, Escrow 100%, dsb.)",
+        "detail": "Penjelasan operasional konkret mengutip angka riil debitur, bank mitra, jenis agunan, dan metode pengadaan aktual"
+      }
+    ],
+    "required_documents": [
+      { "title": "Nama dokumen wajib diminta sebelum akseptasi", "detail": "Alasan spesifik mengacu anomali angka debitur" }
+    ],
     "financial_covenants": [
       { "metric": "Nama Rasio/Metrik", "threshold": "Target numerik eksak", "rationale": "Alasan spesifik dari angka debitur" }
     ],
@@ -754,14 +764,14 @@ Kembalikan HANYA objek JSON valid (tanpa markdown codefence) dengan struktur PER
   "memo_narrative_formal": "2 paragraf formal Bahasa Indonesia baku (dipisah baris baru) untuk dimasukkan langsung ke Nota Analisa Underwriting Komite PT Askrindo, merangkum kelayakan, temuan forensik kunci, kecukupan premi terhadap Expected Loss, dan rekomendasi struktur penjaminan."
 }
 
-Pastikan forensic_findings berisi 4-6 item, financial_covenants berisi 4-5 item, dan committee_due_diligence_questions berisi 5 item yang sangat tajam dan 100% relevan dengan data debitur ini.`;
+Pastikan forensic_findings berisi 4-6 item, conditional_approval_covenants berisi 5-7 syarat persetujuan bersyarat yang 100% spesifik kasus ini (jangan mencantumkan Marine Cargo bila debitur bukan impor laut; jangan mencantumkan KMK Backup bila tenor KMK Backup = 0), required_documents berisi 4-5 item, financial_covenants berisi 4-5 item, dan committee_due_diligence_questions berisi 5 item yang sangat tajam dan 100% relevan dengan data debitur ini.`;
 
     const res = await callGeminiAI(
       [{ role: 'user', parts: [{ text: userPrompt }] }],
       {
         expectJson: true,
         temperature: 0.25,
-        maxOutputTokens: 4500,
+        maxOutputTokens: 6144,
         systemInstruction: systemPrompt,
         onModelAttempt: () => {
           renderAIIntelligenceTab(proj, m, {
@@ -1659,6 +1669,253 @@ function renderPrintableAIOpinionHTML(proj, m) {
         <div>${renderSimpleMarkdown(ai.memo_narrative_formal || ai.executive_summary)}</div>
       </div>
     ` : ''}
+  `;
+}
+
+// Helper: Extract live AI conditional approval covenants (works for both new & cached AI JSON)
+function extractAIConditionalCovenants(proj, m, ai) {
+  if (!ai) return [];
+  const ds = ai.deal_structuring || {};
+  if (Array.isArray(ds.conditional_approval_covenants) && ds.conditional_approval_covenants.length > 0) {
+    return ds.conditional_approval_covenants.map((c) => ({
+      title: c.title || 'Ketentuan Persetujuan Bersyarat',
+      badge: c.badge || 'Covenant AI',
+      detail: c.detail || ''
+    }));
+  }
+  // Synthesize directly from live AI deal_structuring fields for backward compatibility with cached AI
+  const items = [];
+  const covPct = ds.recommended_coverage_pct !== undefined && ds.recommended_coverage_pct !== null
+    ? ds.recommended_coverage_pct
+    : (m.recCoveragePct || 55);
+  if (ds.recommended_plafond_strategy) {
+    items.push({
+      title: 'Struktur Plafond, Porsi Coverage & Tranching',
+      badge: `Saran Coverage AI: ${covPct}%`,
+      detail: ds.recommended_plafond_strategy
+    });
+  }
+  if (ds.pricing_commentary) {
+    items.push({
+      title: 'Penyesuaian Tarif IJP & Struktur Pricing Aktuaria',
+      badge: 'Pricing & Cash Collateral',
+      detail: ds.pricing_commentary
+    });
+  }
+  (ds.conditions_precedent || []).forEach((cp, idx) => {
+    items.push({
+      title: `Condition Precedent #${idx + 1} (Wajib Pra-Polis)`,
+      badge: 'Syarat Pra-Akseptasi',
+      detail: cp
+    });
+  });
+  (ds.financial_covenants || []).slice(0, 3).forEach((fc) => {
+    items.push({
+      title: `Financial Covenant: ${fc.metric || 'Rasio Kunci'}`,
+      badge: fc.threshold || 'Target AI',
+      detail: fc.rationale || `Target wajib dijaga pada ambang batas ${fc.threshold || '-'}.`
+    });
+  });
+  if (Array.isArray(ds.monitoring_protocol) && ds.monitoring_protocol.length > 0) {
+    items.push({
+      title: 'Protokol Monitoring & Pengendalian Rekening',
+      badge: 'Early Warning',
+      detail: ds.monitoring_protocol.join(' • ')
+    });
+  }
+  return items.slice(0, 8);
+}
+
+// LIVE AI Opsi Persetujuan Bersyarat / Ketentuan Penjaminan untuk Tab Rekomendasi
+function renderAIConditionalApprovalBlockHTML(proj, m) {
+  const ai = proj && proj.aiAnalysis && proj.aiAnalysis.data ? proj.aiAnalysis.data : null;
+  if (!ai) return null;
+
+  const covenants = extractAIConditionalCovenants(proj, m, ai);
+  if (covenants.length === 0) return null;
+
+  const isLayakStyle = m.isLayak;
+  const headerColor = isLayakStyle ? '#166534' : '#0f766e';
+  const borderTopColor = isLayakStyle ? '#86efac' : '#93c5fd';
+  const headerTitle = isLayakStyle
+    ? `Ketentuan Persetujuan Penjaminan Kredit Askrindo (${covenants.length} Rekomendasi Live AI):`
+    : `Opsi Persetujuan Bersyarat Jika Analis / Komite Hendak Menyetujui (${covenants.length} Syarat Wajib Covenants Live AI):`;
+  const cardBg = isLayakStyle ? '#f0fdf4' : '#f8fafc';
+  const cardBorder = isLayakStyle ? '#bbf7d0' : '#dbeafe';
+  const badgeColor = isLayakStyle ? '#15803d' : '#0284c7';
+
+  return `
+    <div style="border-top:1px dashed ${borderTopColor}; padding-top:0.55rem;">
+      <div style="font-size:0.74rem; font-weight:800; color:${headerColor}; margin-bottom:0.45rem; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.4rem;">
+        <span style="display:inline-flex; align-items:center; gap:5px;">
+          ${AI_ICONS.sparkle}
+          <span>${headerTitle}</span>
+        </span>
+        <span style="font-size:0.66rem; background:#dbeafe; color:#1e40af; border:1px solid #93c5fd; padding:2px 9px; border-radius:99px; font-weight:800;">
+          100% Dirumuskan Live AI dari Data Debitur
+        </span>
+      </div>
+      <div class="grid-2" style="gap:0.45rem;">
+        ${covenants.map((cov, idx) => {
+          const spanFull = (covenants.length % 2 === 1 && idx === covenants.length - 1) ? 'grid-column: 1 / -1;' : '';
+          return `
+            <div class="term-card" style="border-color:${cardBorder}; background:${cardBg}; ${spanFull}">
+              <div class="term-title" style="gap:6px; flex-wrap:wrap;">
+                <span style="color:${isLayakStyle ? '#166534' : '#0a2540'};">${idx + 1}. ${escapeHtmlSafe(cov.title)}</span>
+                <span style="color:${badgeColor}; font-size:0.67rem; font-weight:800;">${escapeHtmlSafe(cov.badge)}</span>
+              </div>
+              <div class="term-desc">${escapeHtmlSafe(cov.detail)}</div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </div>
+  `;
+}
+
+// LIVE AI Critical Points & Informasi Wajib / Mitigasi untuk Tab Rekomendasi
+function renderAICriticalAndMitigationBlocksHTML(proj, m) {
+  const ai = proj && proj.aiAnalysis && proj.aiAnalysis.data ? proj.aiAnalysis.data : null;
+  if (!ai) return null;
+
+  const findings = Array.isArray(ai.forensic_findings) ? ai.forensic_findings : [];
+  if (findings.length === 0) return null;
+
+  // Split findings into Financial/Liquidity vs Facility/Risk/Legal
+  const finCategories = ['Profitabilitas', 'Likuiditas & Kas', 'Siklus Modal Kerja', 'Forensik Akuntansi'];
+  let finFindings = findings.filter((f) => finCategories.some((c) => (f.category || '').toLowerCase().includes(c.toLowerCase().split(' ')[0])));
+  let creditFindings = findings.filter((f) => !finFindings.includes(f));
+  if (finFindings.length === 0) {
+    const mid = Math.ceil(findings.length / 2);
+    finFindings = findings.slice(0, mid);
+    creditFindings = findings.slice(mid);
+  } else if (creditFindings.length === 0 && finFindings.length > 1) {
+    creditFindings = finFindings.splice(Math.ceil(finFindings.length / 2));
+  }
+
+  const ds = ai.deal_structuring || {};
+  const reqDocs = (Array.isArray(ds.required_documents) && ds.required_documents.length > 0)
+    ? ds.required_documents
+    : (ai.committee_due_diligence_questions || []).map((q) => ({
+        title: `Klarifikasi & Bukti (${q.target || 'Debitur'})`,
+        detail: `${q.question}${q.red_flag_if ? ` — Red Flag: ${q.red_flag_if}` : ''}`
+      }));
+
+  const mitList = [];
+  (ds.conditions_precedent || []).forEach((cp) => mitList.push({ title: 'Syarat Pra-Polis', detail: cp }));
+  (ds.financial_covenants || []).forEach((fc) => mitList.push({ title: `Covenant ${fc.metric} (${fc.threshold})`, detail: fc.rationale }));
+  (ds.monitoring_protocol || []).forEach((mp) => mitList.push({ title: 'Protokol Monitoring', detail: mp }));
+
+  return `
+    <div style="border:1px solid #cbd5e1; border-radius:7px; padding:0.65rem; background:#fff;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.4rem; border-bottom:2px solid var(--askrindo-blue); padding-bottom:0.25rem; margin-bottom:0.45rem;">
+        <h3 style="color:var(--askrindo-navy); font-size:0.88rem; margin:0;">
+          I. CRITICAL POINTS (Analisa Mendalam Live ASCA Cognitive AI)
+        </h3>
+        <span style="font-size:0.64rem; font-weight:800; background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; padding:1px 8px; border-radius:99px;">Live AI Forensik</span>
+      </div>
+      <div class="grid-2" style="gap:0.55rem;">
+        <div style="background:#fef2f2; padding:0.55rem; border-radius:6px; border-left:3.5px solid #dc2626;">
+          <h4 style="color:#991b1b; font-size:0.82rem; font-weight:800; margin-bottom:0.25rem;">A. Critical Points Keuangan, Likuiditas &amp; Forensik (${escapeHtmlSafe(proj.companyName)})</h4>
+          <ol style="padding-left:1.1rem; display:flex; flex-direction:column; gap:0.35rem;">
+            ${finFindings.map((item) => `<li><strong>[${escapeHtmlSafe(item.severity || 'HIGH')}] ${escapeHtmlSafe(item.title)}:</strong> ${escapeHtmlSafe(item.analysis)} <em>(Dampak: ${escapeHtmlSafe(item.impact || '-')})</em></li>`).join('')}
+          </ol>
+        </div>
+
+        <div style="background:#fffbeb; padding:0.55rem; border-radius:6px; border-left:3.5px solid #f59e0b;">
+          <h4 style="color:#92400e; font-size:0.82rem; font-weight:800; margin-bottom:0.25rem;">B. Critical Points Eksposur, Aktuaria &amp; Struktur Kredit (${escapeHtmlSafe(proj.bankName)})</h4>
+          <ol style="padding-left:1.1rem; display:flex; flex-direction:column; gap:0.35rem;">
+            ${creditFindings.map((item) => `<li><strong>[${escapeHtmlSafe(item.severity || 'HIGH')}] ${escapeHtmlSafe(item.title)}:</strong> ${escapeHtmlSafe(item.analysis)} <em>(Dampak: ${escapeHtmlSafe(item.impact || '-')})</em></li>`).join('')}
+          </ol>
+        </div>
+      </div>
+    </div>
+
+    <div style="border:1px solid #cbd5e1; border-radius:7px; padding:0.65rem; background:#fff;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.4rem; border-bottom:2px solid var(--askrindo-green); padding-bottom:0.25rem; margin-bottom:0.45rem;">
+        <h3 style="color:var(--askrindo-navy); font-size:0.88rem; margin:0;">
+          II. INFORMASI WAJIB UNDERWRITER &amp; KETENTUAN MITIGASI RISIKO (LIVE AI COVENANTS)
+        </h3>
+        <span style="font-size:0.64rem; font-weight:800; background:#dcfce7; color:#15803d; border:1px solid #86efac; padding:1px 8px; border-radius:99px;">Spesifik Kasus Debitur</span>
+      </div>
+      <div class="grid-2" style="gap:0.55rem;">
+        <div style="background:#f8fafc; padding:0.55rem; border-radius:6px; border:1px solid var(--border-color);">
+          <h4 style="color:var(--askrindo-blue); font-size:0.82rem; font-weight:800; margin-bottom:0.25rem;">A. Informasi, Dokumen &amp; Klarifikasi Wajib Diminta</h4>
+          <ol style="padding-left:1.1rem; display:flex; flex-direction:column; gap:0.32rem;">
+            ${reqDocs.map((info) => `<li><strong>${escapeHtmlSafe(info.title)}:</strong> ${escapeHtmlSafe(info.detail)}</li>`).join('')}
+          </ol>
+        </div>
+
+        <div style="background:#f0fdf4; padding:0.55rem; border-radius:6px; border:1px solid #bbf7d0;">
+          <h4 style="color:#166534; font-size:0.82rem; font-weight:800; margin-bottom:0.25rem;">B. Syarat &amp; Mitigasi Asuransi Kredit Askrindo (Live AI)</h4>
+          <ol style="padding-left:1.1rem; display:flex; flex-direction:column; gap:0.32rem;">
+            ${mitList.map((mit) => `<li><strong>${escapeHtmlSafe(mit.title)}:</strong> ${escapeHtmlSafe(mit.detail)}</li>`).join('')}
+          </ol>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+// LIVE AI Bagian VII (Critical Points & Mitigasi) untuk Cetakan PDF (Review Analisa)
+function renderPrintableAICriticalMitigationHTML(proj, m) {
+  const ai = proj && proj.aiAnalysis && proj.aiAnalysis.data ? proj.aiAnalysis.data : null;
+  if (!ai || !Array.isArray(ai.forensic_findings) || ai.forensic_findings.length === 0) return null;
+  const ds = ai.deal_structuring || {};
+  const mitPoints = [
+    ...(ds.conditions_precedent || []),
+    ...(ds.financial_covenants || []).map((fc) => `${fc.metric}: ${fc.threshold} (${fc.rationale})`),
+    ...(ds.monitoring_protocol || [])
+  ];
+
+  return `
+    <div class="grid-2" style="margin-bottom:0.6rem; font-size:0.68rem;">
+      <div style="border:1px solid var(--border-color); border-radius:6px; padding:0.45rem;">
+        <div style="font-weight:700; color:#991b1b; margin-bottom:0.18rem;">VII. Ringkasan Critical Points (Temuan Forensik ASCA Cognitive AI):</div>
+        <ul style="padding-left:1.1rem; margin:0;">
+          ${ai.forensic_findings.map((f) => `<li><strong>[${escapeHtmlSafe(f.severity || 'HIGH')}] ${escapeHtmlSafe(f.title)}</strong> &mdash; ${escapeHtmlSafe(f.impact || f.analysis)}</li>`).join('')}
+        </ul>
+      </div>
+      <div style="border:1px solid var(--border-color); border-radius:6px; padding:0.45rem;">
+        <div style="font-weight:700; color:#166534; margin-bottom:0.18rem;">Syarat &amp; Mitigasi Asuransi Kredit (Covenants Khusus Live AI):</div>
+        <ul style="padding-left:1.1rem; margin:0;">
+          ${mitPoints.slice(0, 8).map((pt) => `<li>${escapeHtmlSafe(pt)}</li>`).join('')}
+        </ul>
+      </div>
+    </div>
+  `;
+}
+
+// LIVE AI Bagian VIII Opsi Persetujuan Bersyarat untuk Cetakan PDF (Review Analisa)
+function renderPrintableAIConditionalApprovalHTML(proj, m) {
+  const ai = proj && proj.aiAnalysis && proj.aiAnalysis.data ? proj.aiAnalysis.data : null;
+  if (!ai) return null;
+  const covenants = extractAIConditionalCovenants(proj, m, ai);
+  if (covenants.length === 0) return null;
+
+  const covPct = ai.deal_structuring?.recommended_coverage_pct !== undefined && ai.deal_structuring?.recommended_coverage_pct !== null
+    ? ai.deal_structuring.recommended_coverage_pct
+    : (m.recCoveragePct || 55);
+  const borderCol = m.isLayak ? '#86efac' : (m.isInitialReject ? '#fca5a5' : '#fde68a');
+  const titleCol = m.isLayak ? '#166534' : '#0f766e';
+  const heading = m.isLayak
+    ? `REKOMENDASI PERSETUJUAN PENJAMINAN KREDIT ASKRINDO &mdash; ASCA COGNITIVE AI (SARAN COVERAGE ${covPct}%):`
+    : `OPSI PERSETUJUAN BERSYARAT KOMITE ASURANSI KREDIT ASKRINDO &mdash; DIRUMUSKAN LIVE AI (SARAN COVERAGE ${covPct}%):`;
+
+  return `
+    <div style="border-top:1px dashed ${borderCol}; padding-top:0.35rem; margin-top:0.35rem;">
+      <div style="font-weight:800; font-size:0.75rem; color:${titleCol}; margin-bottom:0.2rem;">
+        ${heading}
+      </div>
+      <div style="font-size:0.7rem; color:#1e293b; line-height:1.38;">
+        ${m.isLayak
+          ? `Berdasarkan analisa mendalam ASCA Cognitive AI atas data riil <strong>${escapeHtmlSafe(proj.companyName)}</strong>, penjaminan direkomendasikan dengan ketentuan berikut:`
+          : `Apabila Komite Pemutus mempertimbangkan persetujuan bersyarat demi kemitraan strategis dengan <strong>${escapeHtmlSafe(proj.bankName)}</strong>, transaksi <strong>WAJIB</strong> memenuhi <strong>${covenants.length} Syarat &amp; Covenants Khusus hasil rumusan Live AI</strong> berikut:`}
+        <ol style="margin:0.22rem 0 0.3rem 1.15rem; padding:0;">
+          ${covenants.map((c) => `<li><strong>${escapeHtmlSafe(c.title)} (${escapeHtmlSafe(c.badge)}):</strong> ${escapeHtmlSafe(c.detail)}</li>`).join('')}
+        </ol>
+      </div>
+    </div>
   `;
 }
 

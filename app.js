@@ -6717,10 +6717,10 @@ function renderCaseStudyQATab(proj, m) {
         </div>
 
         <div style="font-size:0.71rem; color:#334155; line-height:1.45; margin-bottom:0.55rem; background:#f8fafc; padding:0.5rem 0.7rem; border-radius:6px; border:1px solid #e2e8f0;">
-          <strong>Ringkasan Analisa Underwriting Sistem:</strong> ${m.stage1Summary}
+          <strong>${proj.aiAnalysis?.data?.executive_summary ? 'Ringkasan Analisa Underwriting (Live ASCA Cognitive AI):' : 'Ringkasan Analisa Underwriting Sistem:'}</strong> ${proj.aiAnalysis?.data?.executive_summary ? (typeof escapeHtmlSafe === 'function' ? escapeHtmlSafe(proj.aiAnalysis.data.executive_summary) : proj.aiAnalysis.data.executive_summary) : m.stage1Summary}
         </div>
 
-        ${m.isLayak ? `
+        ${(typeof renderAIConditionalApprovalBlockHTML === 'function' && renderAIConditionalApprovalBlockHTML(proj, m)) || (m.isLayak ? `
           <div style="border-top:1px dashed #86efac; padding-top:0.5rem;">
             <div style="font-size:0.74rem; font-weight:800; color:#166534; margin-bottom:0.4rem; display:flex; justify-content:space-between; align-items:center;">
               <span>Rekomendasi Persetujuan Penjaminan Kredit Askrindo (Layak Dijamin):</span>
@@ -6782,9 +6782,10 @@ function renderCaseStudyQATab(proj, m) {
               </div>
             </div>
           </div>
-        ` : '')}
+        ` : ''))}
       </div>
 
+      ${(typeof renderAICriticalAndMitigationBlocksHTML === 'function' && renderAICriticalAndMitigationBlocksHTML(proj, m)) || `
       <div style="border:1px solid #cbd5e1; border-radius:7px; padding:0.65rem; background:#fff;">
         <h3 style="color:var(--askrindo-navy); font-size:0.88rem; margin-bottom:0.4rem; border-bottom:2px solid var(--askrindo-blue); padding-bottom:0.25rem;">
           I. CRITICAL POINTS (Kondisi Keuangan, Siklus Kas &amp; Ketahanan NWC)
@@ -6826,6 +6827,7 @@ function renderCaseStudyQATab(proj, m) {
           </div>
         </div>
       </div>
+      `}
 
       <div style="border:1.5px solid var(--askrindo-blue); border-radius:7px; padding:0.65rem; background:#f0f9ff;">
         <h3 style="color:var(--askrindo-navy); font-size:0.8rem; margin-bottom:0.35rem;">
@@ -8554,7 +8556,8 @@ function renderPrintableReport(proj, m) {
               </tbody>
             </table>
 
-            <!-- BAGIAN VII: CRITICAL POINTS & MITIGASI RISIKO KREDIT -->
+            <!-- BAGIAN VII: CRITICAL POINTS & MITIGASI RISIKO KREDIT (LIVE AI PRIORITAS) -->
+            ${(typeof renderPrintableAICriticalMitigationHTML === 'function' && renderPrintableAICriticalMitigationHTML(proj, m)) || `
             <div class="grid-2" style="margin-bottom:0.6rem; font-size:0.68rem;">
               <div style="border:1px solid var(--border-color); border-radius:6px; padding:0.45rem;">
                 <div style="font-weight:700; color:#991b1b; margin-bottom:0.18rem;">VII. Ringkasan Critical Points (Temuan Kritis):</div>
@@ -8569,6 +8572,7 @@ function renderPrintableReport(proj, m) {
                 </ul>
               </div>
             </div>
+            `}
 
             <!-- BAGIAN VII-B: SINTESIS ANALISA FORENSIK & AI COGNITIVE UNDERWRITING -->
             ${typeof renderPrintableAIOpinionHTML === 'function' ? renderPrintableAIOpinionHTML(proj, m) : ''}
@@ -8579,10 +8583,10 @@ function renderPrintableReport(proj, m) {
                 KEPUTUSAN EVALUASI AWAL SISTEM DCC-SWCM: ${m.stage1Decision}
               </div>
               <p style="font-size:0.71rem; line-height:1.4; color:#334155; margin-bottom:0.4rem;">
-                ${m.stage1Summary}
+                ${proj.aiAnalysis?.data?.executive_summary ? (typeof escapeHtmlSafe === 'function' ? escapeHtmlSafe(proj.aiAnalysis.data.executive_summary) : proj.aiAnalysis.data.executive_summary) : m.stage1Summary}
               </p>
 
-              ${m.isLayak ? `
+              ${(typeof renderPrintableAIConditionalApprovalHTML === 'function' && renderPrintableAIConditionalApprovalHTML(proj, m)) || (m.isLayak ? `
                 <div style="border-top:1px dashed #86efac; padding-top:0.35rem; margin-top:0.35rem;">
                   <div style="font-weight:800; font-size:0.75rem; color:#166534; margin-bottom:0.2rem;">
                     REKOMENDASI PERSETUJUAN PENJAMINAN KREDIT ASKRINDO (LAYAK DIJAMIN):
@@ -8624,7 +8628,7 @@ function renderPrintableReport(proj, m) {
                     Penjaminan kredit direkomendasikan dengan pembatasan coverage maksimal <strong>${m.recCoveragePct}%</strong> dan indikasi tarif IJP <strong>${m.ijpRate}</strong>, disertai covenants monitoring escrow account dan penarikan kredit bertahap (tranching) di <strong>${proj.bankName}</strong>.
                   </div>
                 </div>
-              `)}
+              `))}
 
               ${proj.customNotes ? `<div style="font-size:0.71rem; margin-top:0.3rem; border-top:1px solid #cbd5e1; padding-top:0.25rem;"><strong>Catatan Tambahan Underwriter:</strong> ${proj.customNotes}</div>` : ''}
             </div>

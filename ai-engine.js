@@ -224,6 +224,184 @@ function parseIjpMidpoint(ijpStr, score) {
   return 4.75;
 }
 
+// ============================================================================
+// SINGLE SOURCE OF TRUTH: AUTHORITATIVE COVERAGE & UNIFIED DECISION RESOLVER
+// ============================================================================
+function resolveAuthoritativeCoveragePct(proj, m) {
+  const ai = (proj && proj.aiAnalysis && proj.aiAnalysis.data) ? proj.aiAnalysis.data : null;
+  const sysCov = (m && typeof m.recCoveragePct === 'number' && m.recCoveragePct > 0)
+    ? Math.round(m.recCoveragePct)
+    : ((m && m.isLayak) ? 70 : ((m && m.isInitialReject) ? 55 : 60));
+
+  if (!ai) {
+    return sysCov;
+  }
+
+  const ds = ai.deal_structuring || {};
+  const recCov = Number(ds.recommended_coverage_pct);
+  const condCov = Number(ds.conditional_coverage_pct);
+  const hasValidRec = !isNaN(recCov) && recCov >= 30 && recCov <= 85;
+  const hasValidCond = !isNaN(condCov) && condCov >= 30 && condCov <= 85;
+
+  const rawVerdict = String(ai.ai_verdict || '').toUpperCase();
+  const isBlacklisted = !!(proj && proj.associationStatus === 'blacklisted');
+  const isTolak = isBlacklisted || rawVerdict.includes('TOLAK') || rawVerdict.includes('REJECT');
+  const isLayak = !isTolak && rawVerdict.includes('LAYAK') && !rawVerdict.includes('BERSYARAT');
+
+  if (isLayak) {
+    if (hasValidRec) return Math.round(recCov);
+    if (hasValidCond) return Math.round(condCov);
+    return Math.max(65, sysCov);
+  }
+  if (!isTolak) {
+    // PERSETUJUAN BERSYARAT KETAT: utamakan conditional_coverage_pct sebagai 1 angka tunggal mengikat
+    if (hasValidCond) return Math.round(condCov);
+    if (hasValidRec) return Math.round(recCov);
+    return sysCov;
+  }
+  // TOLAK / RESTRUKTURISASI TOTAL: keputusan pokok Tolak Awal, 1 angka seragam untuk Opsi Komite Bersyarat
+  if (hasValidCond) return Math.round(condCov);
+  if (hasValidRec) return Math.round(recCov);
+  return Math.min(55, Math.max(35, sysCov));
+}
+
+function normalizeCoveragePhrasesInText(text, targetCovPct) {
+  if (!text || typeof text !== 'string') return '';
+  const bankShare = 100 - targetCovPct;
+  return text
+    .replace(/(Saran Coverage(?: AI)?|Opsi Coverage(?: Bersyarat)?|Rekomendasi Coverage(?: AI)?|Maksimal Coverage(?: Askrindo)?)\s*:\s*0\s*%/gi, `$1: ${targetCovPct}%`)
+    .replace(/(Coverage(?: Askrindo)?\s+(?:sebesar|maksimal|maks)?\s*)0\s*%/gi, `$1${targetCovPct}%`)
+    .replace(/Risk[- ]?Sharing\s+100\s*%/gi, `Risk-Sharing ${bankShare}%`);
+}
+
+function resolveUnifiedUnderwritingDecision(proj, m, qOpt) {
+  const safeM = m || (proj && typeof computeDCCSWCM === 'function' ? computeDCCSWCM(proj) : null);
+  const ai = (proj && proj.aiAnalysis && proj.aiAnalysis.data) ? proj.aiAnalysis.data : null;
+  const fp = (proj && typeof computeProjectDataFingerprint === 'function') ? computeProjectDataFingerprint(proj) : '';
+  const isFreshAI = !!(proj && proj.aiAnalysis && isAIAnalysisFresh(proj.aiAnalysis, fp));
+  const coveragePct = resolveAuthoritativeCoveragePct(proj, safeM);
+  const bankSharePct = Math.max(0, 100 - coveragePct);
+  const plafond = (proj && Number(proj.requestedPlafond)) || 0;
+  const guaranteedNominal = plafond * (coveragePct / 100);
+  const bankShareNominal = plafond - guaranteedNominal;
+
+  const isBlacklisted = !!(proj && proj.associationStatus === 'blacklisted');
+  const rawVerdict = ai ? String(ai.ai_verdict || '').toUpperCase().trim() : '';
+
+  let verdictClass = 'bersyarat';
+  if (isBlacklisted) {
+    verdictClass = 'tolak';
+  } else if (ai) {
+    if (rawVerdict.includes('TOLAK') || rawVerdict.includes('REJECT')) verdictClass = 'tolak';
+    else if (rawVerdict.includes('LAYAK') && !rawVerdict.includes('BERSYARAT')) verdictClass = 'layak';
+    else verdictClass = 'bersyarat';
+  } else if (safeM) {
+    if (safeM.isLayak) verdictClass = 'layak';
+    else if (safeM.isInitialReject) verdictClass = 'tolak';
+    else verdictClass = 'bersyarat';
+  }
+
+  const isLayak = verdictClass === 'layak';
+  const isTolak = verdictClass === 'tolak';
+  const isBersyarat = verdictClass === 'bersyarat';
+
+  const verdictTitle = isBlacklisted
+    ? 'TOLAK SKEMA PENGAJUAN AWAL (BLACKLIST ASOSIASI BISNIS)'
+    : (ai
+        ? (rawVerdict || (isLayak ? 'LAYAK DIJAMIN' : (isTolak ? 'TOLAK / RESTRUKTURISASI TOTAL' : 'PERSETUJUAN BERSYARAT KETAT')))
+        : ((safeM && (safeM.stage1Decision || (safeM.gradeMeta && safeM.gradeMeta.decision))) || '-'));
+
+  const shortStatusText = isLayak ? 'Layak Dijamin' : (isTolak ? 'Tidak Layak Awal' : 'Bersyarat Ketat');
+  const bannerBadgeText = isLayak
+    ? `Layak Dijamin (Coverage ${coveragePct}%)`
+    : (isTolak ? `Tidak Layak Awal (Opsi Maks ${coveragePct}%)` : `Persetujuan Bersyarat (Coverage ${coveragePct}%)`);
+  const bannerBadgeTitle = isLayak
+    ? `Keputusan Underwriting: Layak Dijamin dengan porsi coverage Askrindo ${coveragePct}% (${fmtRp(guaranteedNominal, true)}).`
+    : (isTolak
+        ? `Keputusan Awal: Tolak pengajuan skema awal. Apabila disetujui komite secara bersyarat, porsi coverage maksimal konsisten ${coveragePct}% (${fmtRp(guaranteedNominal, true)}).`
+        : `Keputusan Underwriting${ai ? ' Terpadu AI' : ''}: Persetujuan Bersyarat Ketat dengan coverage Askrindo ${coveragePct}% (${fmtRp(guaranteedNominal, true)}) & risk-sharing Bank Mitra ${bankSharePct}%.`);
+
+  const decisionColor = isLayak ? '#166534' : (isTolak ? '#991b1b' : '#b45309');
+  const decisionAccent = isLayak ? '#059669' : (isTolak ? '#dc2626' : '#d97706');
+  const decisionBg = isLayak ? '#f0fdf4' : (isTolak ? '#fff5f5' : '#fffbeb');
+  const decisionPillClass = isLayak ? 'case-decision-pill decision-approved' : (isTolak ? 'case-decision-pill decision-rejected' : 'case-decision-pill decision-conditional');
+  const badgeCoverClass = isLayak ? 'cover-badge cover-approved' : (isTolak ? 'cover-badge cover-danger' : 'cover-badge cover-conditional');
+  const rawIjp = (safeM && safeM.ijpRate) || '2,10% - 2,85% p.a.';
+  const isUninsurableIjp = /tidak\s+ditawarkan|uninsurable/i.test(rawIjp);
+  const ijpRate = (isUninsurableIjp && (!isTolak || coveragePct > 0))
+    ? '3,75% - 4,50% p.a. (Bersyarat / High-Risk Loading)'
+    : rawIjp;
+
+  const q = qOpt || ((safeM && safeM.hasFinancials) ? computeForensicQuantSuite(proj, safeM) : null);
+  const act = (q && typeof q.computeActuarial === 'function')
+    ? q.computeActuarial(coveragePct, parseIjpMidpoint(ijpRate, safeM ? safeM.score : 50), 35)
+    : (q ? q.actuarial : null);
+
+  const pricingNote = act
+    ? (act.isPricingAdequate
+        ? `Memadai (BEP Aktuaria ${act.breakEvenIjpPct.toFixed(2)}% p.a.)`
+        : `BEP Aktuaria ${act.breakEvenIjpPct.toFixed(2)}% p.a. (> tarif grade, diimbangi Risk-Sharing ${bankSharePct}% & Cash Collateral/Tranching)`)
+    : 'Sesuai profil risiko siklus kas';
+
+  const fiveC = safeM && safeM.fiveC ? safeM.fiveC : null;
+  const sysCov = (safeM && safeM.recCoveragePct) || coveragePct;
+  const extClass = ai && ai.external_context_assessment && ai.external_context_assessment.distress_classification
+    ? ai.external_context_assessment.distress_classification
+    : (proj && proj.interimStatus && proj.interimStatus !== 'none' ? `Pemulihan Interim (${proj.interimStatus})` : 'Standar Kuantitatif');
+
+  const safeEsc = (typeof escapeHtmlSafe === 'function')
+    ? escapeHtmlSafe
+    : (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+  let convergenceBridgeHTML = '';
+  if (safeM && safeM.hasFinancials) {
+    const scorePart = `Basis Kuantitatif <strong>DCC-SWCM: Skor ${safeM.score}/100 (Rating ${safeM.shortGrade})</strong>, GPM ${fmtPct(safeM.gpm23, 2)}, Siklus Kas Gross ${fmtNum(safeM.grossCycle23, 1)} hr vs Tenor ${safeM.scfTenor} hr, serta NWC ${fmtRp(safeM.nwc23, true)}`;
+    const fiveCPart = `<strong>Analisa 5C: Skor ${fiveC ? fiveC.totalScore : '-'}/100</strong> dengan jaminan aset tetap ${fiveC ? (fiveC.faRatio || 0).toFixed(0) : '0'}% plafond (${fmtRp(fiveC ? (fiveC.faVal || 0) : 0, true)})`;
+    const quantPart = (q && act)
+      ? `<strong>Forensik &amp; Aktuaria (@Coverage ${coveragePct}%):</strong> Altman Z'' ${q.altman.z23.toFixed(2)} (${q.altman.bondRatingEq}), Integritas Forensik ${q.forensic.integrityScore}/100, PD ${act.pdPct.toFixed(2)}%, Expected Loss ${fmtRp(act.elNominal, true)} vs Est. Premi IJP ${fmtRp(act.ijpRevenue, true)} (BEP IJP ${act.breakEvenIjpPct.toFixed(2)}%)`
+      : '';
+    const diffExplain = (ai && (coveragePct !== sysCov || verdictTitle !== (safeM.stage1Decision || '')))
+      ? ` Setelah mengelaborasi seluruh indikator data di atas dengan faktor eksternal/siklus usaha (<em>${safeEsc(extClass)}</em>) serta mitigasi Live AI, kesimpulan awal rating kuantitatif (${safeEsc(safeM.shortGrade)}, indikasi awal ${sysCov}%) dikalibrasi menjadi keputusan terpadu yang mengikat:`
+      : ` Seluruh pilar data kuantitatif${ai ? ', konteks eksternal/siklus usaha, dan sintesis Live AI' : ''} mengerucut konsisten pada keputusan terpadu:`;
+
+    convergenceBridgeHTML = `
+      <div style="font-size:0.71rem; line-height:1.48; color:#1e293b;">
+        <strong>Konsolidasi Data &amp; Elaborasi Keputusan Terpadu:</strong>
+        ${scorePart}; ${fiveCPart}${quantPart ? `; ${quantPart}` : ''}.${diffExplain}
+        <strong style="color:${decisionColor};"> ${safeEsc(verdictTitle)}</strong> dengan porsi penjaminan tunggal &amp; konsisten sebesar
+        <strong>Coverage Askrindo ${coveragePct}% (${fmtRp(guaranteedNominal, true)})</strong> dan <strong>Risk-Sharing ${safeEsc(proj.bankName || 'Bank Mitra')} ${bankSharePct}% (${fmtRp(bankShareNominal, true)})</strong>.
+      </div>
+    `;
+  }
+
+  return {
+    isAISynthesized: !!ai,
+    isFreshAI,
+    coveragePct,
+    bankSharePct,
+    plafond,
+    guaranteedNominal,
+    bankShareNominal,
+    verdictClass,
+    isLayak,
+    isBersyarat,
+    isTolak,
+    verdictTitle,
+    shortStatusText,
+    bannerBadgeText,
+    bannerBadgeTitle,
+    decisionColor,
+    decisionAccent,
+    decisionBg,
+    decisionPillClass,
+    badgeCoverClass,
+    ijpRate,
+    act,
+    pricingNote,
+    convergenceBridgeHTML
+  };
+}
+
 function computeForensicQuantSuite(proj, m) {
   if (!proj || !m || !m.hasFinancials) return null;
 
@@ -379,7 +557,9 @@ function computeForensicQuantSuite(proj, m) {
   if (proj.associationStatus === 'blacklisted') basePdPct = 45.0;
 
   const plafond = proj.requestedPlafond || 0;
-  const defaultCovPct = m.recCoveragePct || (m.isLayak ? 70 : (m.isInitialReject ? 55 : 60));
+  const defaultCovPct = (typeof resolveAuthoritativeCoveragePct === 'function')
+    ? resolveAuthoritativeCoveragePct(proj, m)
+    : (m.recCoveragePct || (m.isLayak ? 70 : (m.isInitialReject ? 55 : 60)));
   const defaultIjpPct = parseIjpMidpoint(m.ijpRate, m.score);
 
   const sim = aiDealSimState[proj.id] || {
@@ -722,10 +902,14 @@ async function runRealAIUnderwritingAnalysis(forceRefresh = false) {
   // STRICT CONSISTENCY LOCK: Jangan ubah hasil analisa AI apabila tidak ada penambahan/perubahan data input
   if (isAIAnalysisFresh(proj.aiAnalysis, fp)) {
     showToast('Tidak ada perubahan data input — Hasil Analisa AI tetap terkunci & konsisten.');
-    renderAIIntelligenceTab(proj, m);
+    renderBanner(proj, m);
+    renderDashboardTab(proj, m);
     renderDashboardAIEnhancements(proj, m);
+    renderGradeRiskTab(proj, m);
+    renderAIIntelligenceTab(proj, m);
     renderCaseStudyQATab(proj, m);
     renderPrintableReport(proj, m);
+    renderProjectList();
     return;
   }
 
@@ -754,11 +938,12 @@ PRINSIP MUTLAK ANALISA (WAJIB DIPATUHI 100%):
 3. WAJIB REALISTIS SECARA KOMERSIAL (ANTI-SYARAT MUSTAHIL):
    - Debitur sedang mengajukan KREDIT sebesar ${fmtRp(proj.requestedPlafond, true)}. DILARANG KERAS menyuruh debitur menyetor tambahan modal tunai (fresh cash equity injection) yang besar atau tidak realistis (seperti meminta setor puluhan miliar tunai padahal debitur sedang mengajukan kredit kerja — bila memiliki kas sebesar itu debitur tidak memerlukan kredit!).
    - Gunakan instrumen mitigasi perbankan & asuransi kredit yang NYATA dan DAPAT DIEKSEKUSI: (a) Pencairan bertahap (Phased Tranching, mis. Tranche 1 sebesar 30%-40% berbasis PO/Invoice valid), (b) Self-liquidating Escrow Account / Standing Instruction arus bayar buyer, (c) Subordinasi utang pemegang saham eksisting (Shareholder Loan Subordination) & Dividend/Capex Lock (larangan tarik dana pemilik), (d) Optimalisasi pengikatan agunan eksisting (HT Peringkat I / Fidusia / Cessie Piutang), (e) Sinking Fund / Cash Collateral proporsional maksimal 10%-20% dari porsi penjaminan (dapat dibentuk bertahap dari termin penjualan), (f) Verifikasi kinerja interim terbaru & rekening koran 6 bulan terakhir, serta (g) PG/CG Notariil.
-4. ATURAN MUTLAK OPSI PERSETUJUAN BERSYARAT (DILARANG COVERAGE 0%!):
+4. ATURAN MUTLAK OPSI PERSETUJUAN BERSYARAT & KONSISTENSI NUMERIK TUNGGAL (DILARANG COVERAGE 0% ATAU ANGKA BERBEDA!):
    - Bagian "conditional_coverage_pct" dan "conditional_approval_covenants" adalah SKEMA JIKA KOMITE PEMUTUS MEMUTUSKAN MENYETUJUI SECARA BERSYARAT.
-   - Oleh karena itu, "conditional_coverage_pct" WAJIB bernilai antara 35 hingga 75 (DILARANG KERAS 0% — coverage 0% artinya sama saja menolak, bukan persetujuan bersyarat!). Contoh: 40%-50% untuk risiko tinggi/turnaround (sehingga Bank Mitra ikut menanggung 50%-60% risiko), 55%-65% untuk risiko menengah, 70%-75% untuk debitur layak.
+   - Oleh karena itu, "conditional_coverage_pct" WAJIB bernilai antara 35 hingga 75 (DILARANG KERAS 0% — coverage 0% artinya sama saja menolak, bukan persetujuan bersyarat!). Contoh: 45%-55% untuk risiko tinggi/turnaround (sehingga Bank Mitra ikut menanggung 45%-55% risiko), 55%-65% untuk risiko menengah, 70%-75% untuk debitur layak.
+   - KONSISTENSI NUMERIK TUNGGAL (CRITICAL): Apabila "ai_verdict" Anda adalah "LAYAK DIJAMIN" atau "PERSETUJUAN BERSYARAT KETAT", maka "recommended_coverage_pct" dan "conditional_coverage_pct" WAJIB SAMA PERSIS (misalnya keduanya 50, atau keduanya 65), dan seluruh bagian narasi ("executive_summary", "recommended_plafond_strategy", "conditional_approval_covenants", "memo_narrative_formal") HARUS menyambung logis dan menyebut angka coverage % YANG SAMA PERSIS dari atas hingga bawah agar tidak ada kontradiksi antar bagian laporan.
    - Di dalam "conditional_approval_covenants", DILARANG menulis "TOLAK PENGAJUAN AWAL" atau "Coverage 0%". Seluruh 5-7 item WAJIB berupa syarat komersial yang konkret, proporsional, dan bisa dieksekusi oleh Bank Mitra & Debitur.
-5. Gunakan Bahasa Indonesia profesional perbankan & asuransi kredit korporasi yang tajam, berimbang, cerdas, dan siap dibaca Direksi/Komite Kredit.`;
+5. ELABORASI LINTAS-PILAR TERPADU: Hubungkan secara eksplisit skor DCC-SWCM, Analisa 5C, Lab Forensik (Altman Z'' & Beneish/Integritas), Aktuaria Expected Loss vs IJP, dan Konteks Eksternal/Interim sehingga membentuk satu kesimpulan underwriting yang solid dan dapat dipertanggungjawabkan ke Direksi/Komite Kredit. Gunakan Bahasa Indonesia profesional perbankan & asuransi kredit korporasi.`;
 
     const userPrompt = `Lakukan Deep Cognitive Credit Underwriting Analysis terhadap data riil debitur berikut:
 
@@ -804,8 +989,8 @@ Kembalikan HANYA objek JSON valid (tanpa markdown codefence) dengan struktur PER
     "normalized_repayment_capacity": "Penilaian objektif kemampuan bayar debitur pada kondisi operasional normal pasca gangguan eksternal (Through-the-Cycle)"
   },
   "deal_structuring": {
-    "recommended_coverage_pct": angka persen (35-75 jika Layak/Bersyarat; atau 0 hanya jika Tolak Mutlak tanpa mitigasi),
-    "conditional_coverage_pct": WAJIB angka bulat antara 35 hingga 75 (DILARANG 0! Ini porsi risk-sharing coverage realistis bila Komite memilih Opsi Persetujuan Bersyarat),
+    "recommended_coverage_pct": angka persen tunggal yang KONSISTEN (35-75; WAJIB SAMA dengan conditional_coverage_pct bila verdict LAYAK DIJAMIN atau PERSETUJUAN BERSYARAT KETAT),
+    "conditional_coverage_pct": WAJIB angka bulat SAMA PERSIS antara 35 hingga 75 (DILARANG 0 dan DILARANG beda dengan recommended_coverage_pct bila disetujui bersyarat!),
     "recommended_plafond_strategy": "Strategi plafond realistis, pencairan bertahap (phased tranching), dan pembagian risiko (risk sharing) dengan bank mitra — DILARANG meminta setor modal tunai mustahil",
     "pricing_commentary": "Evaluasi kecukupan indikasi tarif IJP terhadap Expected Loss (EL) & saran skema pricing / sinking fund proporsional (maks 10%-20% porsi penjaminan)",
     "conditions_precedent": ["Syarat realistis pra-polis 1 (mis. verifikasi Lapkeu Interim/Rekening Koran 6 bln)", "Syarat realistis 2 (mis. pengikatan agunan HT/Fidusia)", "Syarat realistis 3 (mis. Escrow & Dividend Lock)", "Syarat realistis 4"],
@@ -876,6 +1061,20 @@ Pastikan forensic_findings berisi 4-6 item, conditional_approval_covenants beris
       }
     }
 
+    if (parsed && parsed.deal_structuring) {
+      const ds = parsed.deal_structuring;
+      const vUpper = String(parsed.ai_verdict || '').toUpperCase();
+      const recN = Number(ds.recommended_coverage_pct);
+      const condN = Number(ds.conditional_coverage_pct);
+      const validCond = (!isNaN(condN) && condN >= 30 && condN <= 85) ? Math.round(condN) : ((!isNaN(recN) && recN >= 30 && recN <= 85) ? Math.round(recN) : (m.isLayak ? 70 : (m.isInitialReject ? 50 : 60)));
+      ds.conditional_coverage_pct = validCond;
+      if (!vUpper.includes('TOLAK') && !vUpper.includes('REJECT')) {
+        ds.recommended_coverage_pct = validCond;
+      } else if (isNaN(recN) || recN < 0) {
+        ds.recommended_coverage_pct = 0;
+      }
+    }
+
     proj.aiAnalysis = {
       schemaVersion: ASCA_AI_SCHEMA_VERSION,
       fingerprint: fp,
@@ -885,14 +1084,23 @@ Pastikan forensic_findings berisi 4-6 item, conditional_approval_covenants beris
       data: parsed
     };
 
+    if (aiDealSimState[proj.id] && !aiDealSimState[proj.id].userModified) {
+      delete aiDealSimState[proj.id];
+    }
+
     saveProjectsToStorage(true);
     aiAnalysisInFlight = false;
 
-    renderAIIntelligenceTab(proj, m);
+    renderBanner(proj, m);
+    renderDashboardTab(proj, m);
     renderDashboardAIEnhancements(proj, m);
+    renderGradeRiskTab(proj, m);
+    renderAIIntelligenceTab(proj, m);
     renderCaseStudyQATab(proj, m);
     renderPrintableReport(proj, m);
     renderProjectList();
+    if (typeof renderWelcomeHub === 'function') renderWelcomeHub();
+    if (typeof enhanceGlossaryTerms === 'function') setTimeout(enhanceGlossaryTerms, 80);
     showToast(`Analisa ASCA Cognitive AI selesai (${(res.latencyMs / 1000).toFixed(1)} dtk)!`);
   } catch (err) {
     console.error('[ASCA AI] Error:', err);
@@ -1044,6 +1252,7 @@ function updateAIDealSimulator(field, value) {
     collateralHaircut: q.actuarial.colHaircutPct
   };
   cur[field] = parseFloat(value);
+  cur.userModified = true;
   aiDealSimState[proj.id] = cur;
   renderAIIntelligenceTab(proj, m);
 }
@@ -1271,6 +1480,7 @@ function renderAIIntelligenceTab(proj, m, uiState = {}) {
   } else {
     const pStyle = postureMap[ai.ai_risk_posture] || postureMap.MODERATE;
     const genDate = cached.generatedAt ? new Date(cached.generatedAt).toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '-';
+    const u = resolveUnifiedUnderwritingDecision(proj, m, q);
     const sevColors = {
       CRITICAL: { bg: '#fef2f2', border: '#dc2626', text: '#991b1b', pill: '#fee2e2' },
       HIGH: { bg: '#fffbeb', border: '#d97706', text: '#92400e', pill: '#fef3c7' },
@@ -1311,13 +1521,17 @@ function renderAIIntelligenceTab(proj, m, uiState = {}) {
               ${escapeHtmlSafe(ai.executive_summary || '')}
             </p>
           </div>
-          <div style="background:rgba(255,255,255,0.08); border:1px solid rgba(255,255,255,0.2); border-radius:10px; padding:0.75rem 1rem; min-width:210px; text-align:center;">
-            <div style="font-size:0.64rem; text-transform:uppercase; color:#93c5fd; font-weight:700; letter-spacing:0.5px;">AI Underwriting Verdict</div>
-            <div style="font-size:0.88rem; font-weight:900; color:#ffffff; margin:4px 0;">${escapeHtmlSafe(ai.ai_verdict || '-')}</div>
+          <div style="background:rgba(255,255,255,0.08); border:1px solid rgba(255,255,255,0.2); border-radius:10px; padding:0.75rem 1rem; min-width:225px; text-align:center;">
+            <div style="font-size:0.64rem; text-transform:uppercase; color:#93c5fd; font-weight:700; letter-spacing:0.5px;">Keputusan Underwriting Terpadu</div>
+            <div style="font-size:0.88rem; font-weight:900; color:#ffffff; margin:4px 0;">${escapeHtmlSafe(u.verdictTitle)}</div>
             <div style="font-size:0.68rem; color:#cbd5e1;">Keyakinan Model: <strong style="color:#38bdf8;">${ai.ai_confidence_pct || 90}%</strong></div>
             <div style="margin-top:6px; font-size:0.68rem; color:#cbd5e1;">
-              Coverage Utama: <strong style="color:#fbbf24;">${ai.deal_structuring?.recommended_coverage_pct ?? m.recCoveragePct}%</strong>
-              &nbsp;|&nbsp; Opsi Bersyarat: <strong style="color:#6ee7b7;">${resolveConditionalCoveragePct(proj, m, ai)}%</strong>
+              ${u.isTolak
+                ? `Keputusan Pokok: <strong style="color:#fca5a5;">Tolak Awal</strong> &nbsp;|&nbsp; Opsi Bersyarat: <strong style="color:#6ee7b7;">${u.coveragePct}%</strong>`
+                : `Coverage Final: <strong style="color:#6ee7b7;">${u.coveragePct}%</strong> &nbsp;|&nbsp; Risk-Sharing Bank: <strong style="color:#fbbf24;">${u.bankSharePct}%</strong>`}
+            </div>
+            <div style="margin-top:3px; font-size:0.64rem; color:#94a3b8;">
+              Plafond Dijamin: <strong style="color:#e2e8f0;">${fmtRp(u.guaranteedNominal, true)}</strong>
             </div>
           </div>
         </div>
@@ -1328,6 +1542,11 @@ function renderAIIntelligenceTab(proj, m, uiState = {}) {
                 <strong style="color:#38bdf8;">0${idx + 1}.</strong> ${escapeHtmlSafe(b)}
               </div>
             `).join('')}
+          </div>
+        ` : ''}
+        ${u.convergenceBridgeHTML ? `
+          <div style="margin-top:0.65rem; padding:0.55rem 0.75rem; background:rgba(255,255,255,0.93); border-radius:7px; border-left:4px solid ${u.decisionAccent};">
+            ${u.convergenceBridgeHTML}
           </div>
         ` : ''}
       </div>
@@ -1618,6 +1837,8 @@ function renderDashboardAIEnhancements(proj, m) {
   }
 
   const q = computeForensicQuantSuite(proj, m);
+  const u = resolveUnifiedUnderwritingDecision(proj, m, q);
+  const actDisplay = u.act || q.actuarial;
   const fp = computeProjectDataFingerprint(proj);
   const cached = proj.aiAnalysis && proj.aiAnalysis.data ? proj.aiAnalysis : null;
   const isFresh = isAIAnalysisFresh(cached, fp);
@@ -1631,9 +1852,10 @@ function renderDashboardAIEnhancements(proj, m) {
           <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:3px;">
             <span style="font-size:0.68rem; font-weight:900; color:#38bdf8; letter-spacing:0.4px; text-transform:uppercase;">ASCA AI Executive Pulse</span>
             ${ai ? `<span style="font-size:0.62rem; font-weight:800; padding:1px 7px; border-radius:99px; background:${isFresh ? 'rgba(16,185,129,0.2)' : 'rgba(245,158,11,0.25)'}; color:${isFresh ? '#6ee7b7' : '#fde68a'}; border:1px solid ${isFresh ? '#10b98160' : '#f59e0b80'};">${isFresh ? 'Live AI Sinkron' : 'Data Berubah - Klik Refresh'}</span>` : '<span style="font-size:0.62rem; font-weight:700; padding:1px 7px; border-radius:99px; background:rgba(255,255,255,0.12); color:#cbd5e1;">Siap Analisa Live Gemini</span>'}
+            <span style="font-size:0.62rem; font-weight:800; padding:1px 7px; border-radius:99px; background:rgba(56,189,248,0.2); color:#bae6fd; border:1px solid rgba(56,189,248,0.45);">Coverage ${u.coveragePct}% (${escapeHtmlSafe(u.shortStatusText)})</span>
             <span style="font-size:0.64rem; color:#cbd5e1;">Altman Z&apos;&apos;: <strong style="color:${q.altman.z23 >= 5.85 ? '#6ee7b7' : (q.altman.z23 >= 4.15 ? '#fde68a' : '#fca5a5')};">${q.altman.z23.toFixed(2)} (${q.altman.bondRatingEq})</strong></span>
             <span style="font-size:0.64rem; color:#cbd5e1;">Forensik: <strong style="color:#fff;">${q.forensic.integrityScore}/100</strong></span>
-            <span style="font-size:0.64rem; color:#cbd5e1;">Expected Loss: <strong style="color:#fca5a5;">${fmtRp(q.actuarial.elNominal, true)}</strong> vs IJP <strong style="color:#6ee7b7;">${fmtRp(q.actuarial.ijpRevenue, true)}</strong></span>
+            <span style="font-size:0.64rem; color:#cbd5e1;">Expected Loss (@${u.coveragePct}%): <strong style="color:#fca5a5;">${fmtRp(actDisplay.elNominal, true)}</strong> vs IJP <strong style="color:#6ee7b7;">${fmtRp(actDisplay.ijpRevenue, true)}</strong></span>
           </div>
           <div style="font-size:0.8rem; color:#f8fafc; font-weight:600; line-height:1.4;">
             ${aiAnalysisInFlight
@@ -1729,12 +1951,16 @@ function renderRekomendasiAIBoxHTML(proj, m) {
     `;
   }
 
+  const u = resolveUnifiedUnderwritingDecision(proj, m);
   return `
     <div style="background:linear-gradient(135deg, #f0f9ff 0%, #eef2ff 100%); border:1.5px solid #93c5fd; border-left:4px solid #1d4ed8; border-radius:8px; padding:0.75rem 0.95rem;">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.45rem;">
-        <div style="display:flex; align-items:center; gap:6px; font-weight:800; font-size:0.82rem; color:#1e3a8a;">
+        <div style="display:flex; align-items:center; gap:6px; font-weight:800; font-size:0.82rem; color:#1e3a8a; flex-wrap:wrap;">
           ${AI_ICONS.sparkle}
-          <span>Sintesis ASCA Cognitive AI &mdash; ${escapeHtmlSafe(ai.ai_verdict)}</span>
+          <span>Sintesis Analisa Terpadu (Data Kuantitatif + Live AI) &mdash; ${escapeHtmlSafe(u.verdictTitle)}</span>
+          <span style="font-size:0.68rem; font-weight:800; padding:2px 8px; border-radius:99px; background:#dbeafe; color:#1e40af; border:1px solid #93c5fd;">
+            Coverage ${u.coveragePct}% (${fmtRp(u.guaranteedNominal, true)}) | Bank ${u.bankSharePct}%
+          </span>
         </div>
         <div style="display:flex; gap:0.35rem; align-items:center;">
           <button type="button" class="btn btn-outline btn-xs" onclick="switchTab('tab-ai-intel')">Lihat Full AI Report &raquo;</button>
@@ -1753,7 +1979,7 @@ function renderRekomendasiAIBoxHTML(proj, m) {
         </div>
       ` : ''}
       <div style="font-size:0.72rem; color:#1e40af; background:#ffffff; border:1px solid #dbeafe; border-radius:6px; padding:0.45rem 0.65rem;">
-        <strong>Strategi Deal AI (Opsi Bersyarat Coverage ${resolveConditionalCoveragePct(proj, m, ai)}%):</strong> ${escapeHtmlSafe(ai.deal_structuring?.recommended_plafond_strategy || '-')} &bull; <strong>Pricing:</strong> ${escapeHtmlSafe(ai.deal_structuring?.pricing_commentary || '-')}
+        <strong>Strategi Deal Terpadu (Coverage Askrindo ${u.coveragePct}% | Risk-Sharing ${u.bankSharePct}%):</strong> ${escapeHtmlSafe(normalizeCoveragePhrasesInText(ai.deal_structuring?.recommended_plafond_strategy || '-', u.coveragePct))} &bull; <strong>Pricing Aktuaria:</strong> ${escapeHtmlSafe(ai.deal_structuring?.pricing_commentary || u.pricingNote)}
       </div>
     </div>
   `;
@@ -1764,10 +1990,12 @@ function renderPrintableAIOpinionHTML(proj, m) {
   const cached = proj.aiAnalysis && proj.aiAnalysis.data ? proj.aiAnalysis : null;
   const ai = cached ? cached.data : null;
   if (!q) return '';
+  const u = resolveUnifiedUnderwritingDecision(proj, m, q);
+  const actDisplay = u.act || q.actuarial;
 
   return `
     <h4 style="color:var(--askrindo-navy); margin:0.55rem 0 0.25rem; font-size:0.75rem; font-weight:800; border-bottom:1.5px solid #e2e8f0; padding-bottom:2px;">
-      VII-B. Analisa Forensik Kuantitatif (Altman Z&apos;&apos;, DuPont, Aktuaria EL) &amp; Opini AI Underwriting
+      VII-B. Analisa Forensik Kuantitatif (Altman Z&apos;&apos;, DuPont, Aktuaria EL @ Coverage ${u.coveragePct}%) &amp; Opini Terpadu AI Underwriting
     </h4>
     <table class="data-table" style="margin-bottom:0.5rem; font-size:0.65rem;">
       <thead>
@@ -1776,7 +2004,7 @@ function renderPrintableAIOpinionHTML(proj, m) {
           <th>Integritas Forensik</th>
           <th>DuPont ROE Driver</th>
           <th>PD / LGD (Basel)</th>
-          <th>Expected Loss vs Est. IJP</th>
+          <th>Expected Loss vs Est. IJP (@ Cov ${u.coveragePct}%)</th>
         </tr>
       </thead>
       <tbody>
@@ -1784,16 +2012,17 @@ function renderPrintableAIOpinionHTML(proj, m) {
           <td><strong style="color:${q.altman.color};">${q.altman.z23.toFixed(2)} (${q.altman.bondRatingEq})</strong><br/>${q.altman.zone}</td>
           <td><strong>${q.forensic.integrityScore} / 100</strong><br/>${q.forensic.flags.length} anomali terdeteksi</td>
           <td><strong>ROE ${q.dupont.roe23.toFixed(1)}%</strong><br/>${q.dupont.driver}</td>
-          <td><strong>PD ${q.actuarial.pdPct.toFixed(2)}%</strong><br/>LGD ${q.actuarial.lgdPct.toFixed(1)}%</td>
-          <td><strong style="color:#dc2626;">EL ${fmtRp(q.actuarial.elNominal, true)}</strong><br/>IJP ${fmtRp(q.actuarial.ijpRevenue, true)} (LR ${q.actuarial.lossRatioPct > 500 ? '>500' : q.actuarial.lossRatioPct.toFixed(0)}%)</td>
+          <td><strong>PD ${actDisplay.pdPct.toFixed(2)}%</strong><br/>LGD ${actDisplay.lgdPct.toFixed(1)}%</td>
+          <td><strong style="color:#dc2626;">EL ${fmtRp(actDisplay.elNominal, true)}</strong><br/>IJP ${fmtRp(actDisplay.ijpRevenue, true)} (LR ${actDisplay.lossRatioPct > 500 ? '>500' : actDisplay.lossRatioPct.toFixed(0)}%)</td>
         </tr>
       </tbody>
     </table>
     ${ai ? `
       <div style="background:#f8fafc; border:1px solid #cbd5e1; border-left:3.5px solid #1d4ed8; border-radius:6px; padding:0.5rem 0.7rem; margin-bottom:0.6rem; font-size:0.69rem; line-height:1.45; color:#1e293b;">
         <div style="font-weight:800; color:#1e3a8a; margin-bottom:3px;">
-          Opini Sintesis ASCA Cognitive AI &mdash; Verdict: ${escapeHtmlSafe(ai.ai_verdict)}:
+          Opini Sintesis Terpadu ASCA Cognitive AI &mdash; Keputusan: ${escapeHtmlSafe(u.verdictTitle)} (Coverage ${u.coveragePct}% | Risk-Sharing Bank ${u.bankSharePct}%):
         </div>
+        ${u.convergenceBridgeHTML ? `<div style="margin-bottom:5px; padding:4px 6px; background:#ffffff; border:1px solid #e2e8f0; border-radius:4px;">${u.convergenceBridgeHTML}</div>` : ''}
         <div>${renderSimpleMarkdown(ai.memo_narrative_formal || ai.executive_summary)}</div>
         ${ai.external_context_assessment ? `
           <div style="margin-top:5px; padding-top:5px; border-top:1px dashed #cbd5e1; font-size:0.67rem; color:#0c4a6e;">
@@ -1809,14 +2038,17 @@ function renderPrintableAIOpinionHTML(proj, m) {
 
 // HARD GUARDRAIL: Opsi Persetujuan Bersyarat TIDAK PERNAH boleh memiliki coverage 0% (wajib risk-sharing realistis 35%-75%)
 function resolveConditionalCoveragePct(proj, m, ai) {
+  if (typeof resolveAuthoritativeCoveragePct === 'function') {
+    return resolveAuthoritativeCoveragePct(proj, m);
+  }
   const ds = (ai && ai.deal_structuring) ? ai.deal_structuring : {};
   const condCov = Number(ds.conditional_coverage_pct);
-  if (!isNaN(condCov) && condCov >= 30 && condCov <= 80) return Math.round(condCov);
+  if (!isNaN(condCov) && condCov >= 30 && condCov <= 85) return Math.round(condCov);
   const recCov = Number(ds.recommended_coverage_pct);
-  if (!isNaN(recCov) && recCov >= 30 && recCov <= 80) return Math.round(recCov);
+  if (!isNaN(recCov) && recCov >= 30 && recCov <= 85) return Math.round(recCov);
   const sysCov = Number(m && m.recCoveragePct);
   if (!isNaN(sysCov) && sysCov >= 35 && sysCov <= 75) return Math.round(sysCov);
-  return (m && m.isLayak) ? 70 : ((m && m.isInitialReject) ? 45 : 55);
+  return (m && m.isLayak) ? 70 : ((m && m.isInitialReject) ? 55 : 60);
 }
 
 // Helper: Extract live AI conditional approval covenants (works for both new & cached AI JSON, never 0% coverage)
@@ -1827,12 +2059,14 @@ function extractAIConditionalCovenants(proj, m, ai) {
   const items = [];
   if (Array.isArray(ds.conditional_approval_covenants) && ds.conditional_approval_covenants.length > 0) {
     ds.conditional_approval_covenants.forEach((c) => {
-      let badge = String(c.badge || 'Covenant AI');
+      let badge = normalizeCoveragePhrasesInText(String(c.badge || 'Covenant AI'), safeCovPct);
       badge = badge.replace(/\b0\s*%/g, `${safeCovPct}%`);
+      const detail = normalizeCoveragePhrasesInText(String(c.detail || ''), safeCovPct)
+        .replace(/TOLAK PENGAJUAN AWAL\.?\s*/gi, `Opsi Risk-Sharing Bersyarat (Coverage ${safeCovPct}%, Bank Mitra ${100 - safeCovPct}%): `);
       items.push({
         title: c.title || 'Ketentuan Persetujuan Bersyarat',
         badge,
-        detail: c.detail || ''
+        detail
       });
     });
     if (items.length >= 4) return items.slice(0, 7);
@@ -1885,13 +2119,16 @@ function renderAIConditionalApprovalBlockHTML(proj, m) {
   const covenants = extractAIConditionalCovenants(proj, m, ai);
   if (covenants.length === 0) return null;
 
-  const isLayakStyle = m.isLayak;
+  const u = resolveUnifiedUnderwritingDecision(proj, m);
+  const isLayakStyle = u.isLayak;
   const headerColor = isLayakStyle ? '#166534' : '#0f766e';
   const borderTopColor = isLayakStyle ? '#86efac' : '#93c5fd';
-  const condCovPct = resolveConditionalCoveragePct(proj, m, ai);
+  const condCovPct = u.coveragePct;
   const headerTitle = isLayakStyle
-    ? `Ketentuan Persetujuan Penjaminan Kredit Askrindo &mdash; Saran Coverage ${condCovPct}% (${covenants.length} Rekomendasi Live AI):`
-    : `Opsi Persetujuan Bersyarat Jika Analis / Komite Hendak Menyetujui &mdash; Risk-Sharing Coverage ${condCovPct}% (${covenants.length} Covenants Live AI):`;
+    ? `Ketentuan Persetujuan Penjaminan Kredit Askrindo &mdash; Coverage Final ${condCovPct}% (${covenants.length} Rekomendasi Live AI):`
+    : (u.isTolak
+        ? `Opsi Alternatif Persetujuan Bersyarat Jika Komite Menyetujui &mdash; Risk-Sharing Coverage ${condCovPct}% (${covenants.length} Covenants Live AI):`
+        : `Struktur &amp; Syarat Persetujuan Bersyarat Ketat &mdash; Risk-Sharing Coverage ${condCovPct}% | Bank ${100 - condCovPct}% (${covenants.length} Covenants Live AI):`);
   const cardBg = isLayakStyle ? '#f0fdf4' : '#f8fafc';
   const cardBorder = isLayakStyle ? '#bbf7d0' : '#dbeafe';
   const badgeColor = isLayakStyle ? '#15803d' : '#0284c7';
@@ -2045,12 +2282,15 @@ function renderPrintableAIConditionalApprovalHTML(proj, m) {
   const covenants = extractAIConditionalCovenants(proj, m, ai);
   if (covenants.length === 0) return null;
 
-  const covPct = resolveConditionalCoveragePct(proj, m, ai);
-  const borderCol = m.isLayak ? '#86efac' : (m.isInitialReject ? '#fca5a5' : '#fde68a');
-  const titleCol = m.isLayak ? '#166534' : '#0f766e';
-  const heading = m.isLayak
-    ? `REKOMENDASI PERSETUJUAN PENJAMINAN KREDIT ASKRINDO &mdash; ASCA COGNITIVE AI (SARAN COVERAGE ${covPct}%):`
-    : `OPSI PERSETUJUAN BERSYARAT KOMITE ASURANSI KREDIT ASKRINDO &mdash; DIRUMUSKAN LIVE AI (SARAN COVERAGE ${covPct}%):`;
+  const u = resolveUnifiedUnderwritingDecision(proj, m);
+  const covPct = u.coveragePct;
+  const borderCol = u.isLayak ? '#86efac' : (u.isTolak ? '#fca5a5' : '#93c5fd');
+  const titleCol = u.isLayak ? '#166534' : '#0f766e';
+  const heading = u.isLayak
+    ? `REKOMENDASI PERSETUJUAN PENJAMINAN KREDIT ASKRINDO &mdash; TERPADU AI (COVERAGE ${covPct}% | BANK ${100 - covPct}%):`
+    : (u.isTolak
+        ? `OPSI ALTERNATIF PERSETUJUAN BERSYARAT KOMITE ASKRINDO &mdash; TERPADU AI (MAKS COVERAGE ${covPct}% | BANK ${100 - covPct}%):`
+        : `STRUKTUR &amp; COVENANTS PERSETUJUAN BERSYARAT KETAT ASKRINDO &mdash; TERPADU AI (COVERAGE ${covPct}% | BANK ${100 - covPct}%):`);
 
   return `
     <div style="border-top:1px dashed ${borderCol}; padding-top:0.35rem; margin-top:0.35rem;">
@@ -2058,9 +2298,9 @@ function renderPrintableAIConditionalApprovalHTML(proj, m) {
         ${heading}
       </div>
       <div style="font-size:0.7rem; color:#1e293b; line-height:1.38;">
-        ${m.isLayak
-          ? `Berdasarkan analisa mendalam ASCA Cognitive AI atas data riil <strong>${escapeHtmlSafe(proj.companyName)}</strong>, penjaminan direkomendasikan dengan ketentuan berikut:`
-          : `Apabila Komite Pemutus mempertimbangkan persetujuan bersyarat demi kemitraan strategis dengan <strong>${escapeHtmlSafe(proj.bankName)}</strong>, transaksi <strong>WAJIB</strong> memenuhi <strong>${covenants.length} Syarat &amp; Covenants Khusus hasil rumusan Live AI</strong> berikut:`}
+        ${u.isLayak
+          ? `Berdasarkan sintesis terpadu data kuantitatif &amp; ASCA Cognitive AI atas data riil <strong>${escapeHtmlSafe(proj.companyName)}</strong>, penjaminan direkomendasikan dengan ketentuan berikut:`
+          : `Sesuai kesimpulan persetujuan bersyarat bersama <strong>${escapeHtmlSafe(proj.bankName)}</strong> (porsi penjaminan Askrindo <strong>${covPct}%</strong> / Risk-Sharing Bank <strong>${100 - covPct}%</strong>), transaksi <strong>WAJIB</strong> memenuhi <strong>${covenants.length} Syarat &amp; Covenants Khusus hasil rumusan Live AI</strong> berikut:`}
         <ol style="margin:0.22rem 0 0.3rem 1.15rem; padding:0;">
           ${covenants.map((c) => `<li><strong>${escapeHtmlSafe(c.title)} (${escapeHtmlSafe(c.badge)}):</strong> ${escapeHtmlSafe(c.detail)}</li>`).join('')}
         </ol>

@@ -1024,6 +1024,46 @@ function deleteProjectById(id) {
   showToast('Berkas analisa debitur berhasil dihapus.');
 }
 
+function getUnifiedDecisionSafe(proj, m) {
+  if (typeof resolveUnifiedUnderwritingDecision === 'function') {
+    return resolveUnifiedUnderwritingDecision(proj, m);
+  }
+  const safeM = m || (proj && computeDCCSWCM(proj)) || {};
+  const coveragePct = (safeM.recCoveragePct || (safeM.isLayak ? 70 : (safeM.isInitialReject ? 55 : 60)));
+  const bankSharePct = Math.max(0, 100 - coveragePct);
+  const plafond = (proj && Number(proj.requestedPlafond)) || 0;
+  const isLayak = !!safeM.isLayak;
+  const isTolak = !!safeM.isInitialReject && !isLayak;
+  const isBersyarat = !isLayak && !isTolak;
+  const verdictClass = isLayak ? 'layak' : (isTolak ? 'tolak' : 'bersyarat');
+  return {
+    isAISynthesized: false,
+    isFreshAI: false,
+    coveragePct,
+    bankSharePct,
+    plafond,
+    guaranteedNominal: plafond * (coveragePct / 100),
+    bankShareNominal: plafond * (bankSharePct / 100),
+    verdictClass,
+    isLayak,
+    isBersyarat,
+    isTolak,
+    verdictTitle: safeM.stage1Decision || (safeM.gradeMeta && safeM.gradeMeta.decision) || '-',
+    shortStatusText: isLayak ? 'Layak Dijamin' : (isTolak ? 'Tidak Layak Awal' : 'Bersyarat Ketat'),
+    bannerBadgeText: isLayak ? `Layak Dijamin (Coverage ${coveragePct}%)` : (isTolak ? `Tidak Layak Awal (Opsi Maks ${coveragePct}%)` : `Persetujuan Bersyarat (Coverage ${coveragePct}%)`),
+    bannerBadgeTitle: '',
+    decisionColor: isLayak ? '#166534' : (isTolak ? '#991b1b' : '#b45309'),
+    decisionAccent: isLayak ? '#059669' : (isTolak ? '#dc2626' : '#d97706'),
+    decisionBg: isLayak ? '#f0fdf4' : (isTolak ? '#fff5f5' : '#fffbeb'),
+    decisionPillClass: isLayak ? 'case-decision-pill decision-approved' : (isTolak ? 'case-decision-pill decision-rejected' : 'case-decision-pill decision-conditional'),
+    badgeCoverClass: isLayak ? 'cover-badge cover-approved' : (isTolak ? 'cover-badge cover-danger' : 'cover-badge cover-conditional'),
+    ijpRate: safeM.ijpRate || '2,10% - 2,85% p.a.',
+    act: null,
+    pricingNote: 'Sesuai profil risiko siklus kas',
+    convergenceBridgeHTML: ''
+  };
+}
+
 function renderWelcomeHub() {
   const container = document.getElementById('welcomeHubView');
   if (!container) return;
@@ -1046,15 +1086,10 @@ function renderWelcomeHub() {
     let decisionText = 'Menunggu Input Data Keuangan';
 
     if (m && m.hasFinancials) {
+      const u = getUnifiedDecisionSafe(p, m);
       gradeLabel = `${m.shortGrade} (${m.score}/100)`;
-      decisionText = m.stage1Decision || m.gradeMeta.decision;
-      if (m.isLayak) {
-        statusCls = 'layak';
-      } else if (m.isInitialReject) {
-        statusCls = 'tolak';
-      } else {
-        statusCls = 'bersyarat';
-      }
+      decisionText = `${u.verdictTitle} • Coverage ${u.coveragePct}%`;
+      statusCls = u.verdictClass;
     }
 
     if (statusCls === 'layak') cntLayak++;
@@ -1314,6 +1349,7 @@ function renderProjectList() {
     .map((p) => {
       try {
         const m = computeDCCSWCM(p);
+        const u = (m && m.hasFinancials) ? getUnifiedDecisionSafe(p, m) : null;
         const isActive = !isHubActive && p.id === activeProjectId;
       return `
         <div class="project-item ${isActive ? 'active' : ''}" onclick="selectProject('${p.id}')">
@@ -1322,7 +1358,7 @@ function renderProjectList() {
             <span class="grade-badge ${m.gradeMeta.badgeCls}">${m.shortGrade}</span>
           </div>
           <div class="project-meta">
-            <span>${p.bankName}</span> &bull; <span>${fmtRp(p.requestedPlafond, true)}</span> &bull; <span style="font-weight:600;">Score: ${m.score}</span>
+            <span>${p.bankName}</span> &bull; <span>${fmtRp(p.requestedPlafond, true)}</span> &bull; <span style="font-weight:600;">Score: ${m.score}${u ? ' &bull; Cov ' + u.coveragePct + '%' : ''}</span>
           </div>
           <div class="project-item-actions">
             <button type="button" class="btn btn-outline btn-xs btn-action-item" onclick="event.stopPropagation(); duplicateProjectById('${p.id}')" title="Duplikasi Analisa Debitur">
@@ -1415,23 +1451,13 @@ function renderBanner(proj, m) {
     gradeBadge.textContent = `${m.shortGrade} (${m.score}/100)`;
   }
 
+  const u = getUnifiedDecisionSafe(proj, m);
+
   if (covBadge) {
     covBadge.style.display = 'inline-flex';
-    if (m.isLayak) {
-      covBadge.className = 'cover-badge cover-approved';
-      covBadge.textContent = `Layak Dijamin (Coverage ${m.recCoveragePct || 70}%)`;
-      covBadge.title = `Standar Underwriting Askrindo: Fasilitas Layak Dijamin dengan coverage ${m.recCoveragePct || 70}%`;
-    } else if (m.isInitialReject) {
-      const condCov = m.recCoveragePct || (m.gradeMeta && m.gradeMeta.maxCoverage) || 55;
-      covBadge.className = 'cover-badge cover-danger';
-      covBadge.textContent = `Tidak Layak (Opsi Maks ${condCov}%)`;
-      covBadge.title = `Rekomendasi awal: Tolak skema pengajuan awal (Tidak Layak). Apabila disetujui komite, rekomendasi maksimal coverage ${condCov}%.`;
-    } else {
-      const condCov = m.recCoveragePct || (m.gradeMeta && m.gradeMeta.maxCoverage) || 60;
-      covBadge.className = 'cover-badge cover-conditional';
-      covBadge.textContent = `Bersyarat (Maks Coverage ${condCov}%)`;
-      covBadge.title = `Persetujuan bersyarat dengan coverage ${condCov}%`;
-    }
+    covBadge.className = u.badgeCoverClass;
+    covBadge.textContent = u.bannerBadgeText;
+    covBadge.title = u.bannerBadgeTitle || covBadge.textContent;
   }
 
   if (scoreCircle) {
@@ -1441,31 +1467,19 @@ function renderBanner(proj, m) {
   }
 
   if (decEl) {
-    const rawDecision = m.stage1Decision || m.gradeMeta.decision || '-';
-    decEl.textContent = rawDecision;
+    decEl.textContent = u.verdictTitle;
     decEl.style.color = '';
-    if (m.isLayak) {
-      decEl.className = 'case-decision-pill decision-approved';
-    } else if (m.isInitialReject) {
-      decEl.className = 'case-decision-pill decision-rejected';
-    } else {
-      decEl.className = 'case-decision-pill decision-conditional';
-    }
+    decEl.className = u.decisionPillClass;
   }
 
   if (optEl) {
-    if (m.isLayak) {
-      const effectiveCov = m.recCoveragePct || 70;
-      const maxGuaranteedNominal = (proj.requestedPlafond || 0) * (effectiveCov / 100);
-      optEl.innerHTML = `<strong>Rekomendasi:</strong> Maks ${effectiveCov}% (${fmtRp(maxGuaranteedNominal, true)}) &bull; <span style="color:#16a34a; font-weight:700;">Layak Dijamin</span> &bull; IJP: ${m.ijpRate}`;
-    } else if (m.isInitialReject) {
-      const effectiveCov = m.recCoveragePct || (m.gradeMeta && m.gradeMeta.maxCoverage) || 55;
-      const maxGuaranteedNominal = (proj.requestedPlafond || 0) * (effectiveCov / 100);
-      optEl.innerHTML = `<strong>Evaluasi:</strong> <span style="color:#dc2626; font-weight:700;">Tidak Layak</span> &bull; Opsi Maks ${effectiveCov}% (${fmtRp(maxGuaranteedNominal, true)}) &bull; IJP: ${m.ijpRate}`;
+    const aiTag = u.isAISynthesized ? ' &bull; <span style="color:#0284c7; font-weight:700;">Terpadu AI</span>' : '';
+    if (u.isLayak) {
+      optEl.innerHTML = `<strong>Rekomendasi:</strong> Coverage ${u.coveragePct}% (${fmtRp(u.guaranteedNominal, true)}) &bull; <span style="color:#16a34a; font-weight:700;">Layak Dijamin</span> &bull; IJP: ${u.ijpRate}${aiTag}`;
+    } else if (u.isTolak) {
+      optEl.innerHTML = `<strong>Evaluasi:</strong> <span style="color:#dc2626; font-weight:700;">Tidak Layak Awal</span> &bull; Opsi Maks ${u.coveragePct}% (${fmtRp(u.guaranteedNominal, true)}) &bull; IJP: ${u.ijpRate}${aiTag}`;
     } else {
-      const effectiveCov = m.recCoveragePct || (m.gradeMeta && m.gradeMeta.maxCoverage) || 60;
-      const maxGuaranteedNominal = (proj.requestedPlafond || 0) * (effectiveCov / 100);
-      optEl.innerHTML = `<strong>Rekomendasi:</strong> Maks ${effectiveCov}% (${fmtRp(maxGuaranteedNominal, true)}) &bull; <span style="color:#d97706; font-weight:700;">Bersyarat</span> &bull; IJP: ${m.ijpRate}`;
+      optEl.innerHTML = `<strong>Rekomendasi:</strong> Coverage ${u.coveragePct}% (${fmtRp(u.guaranteedNominal, true)}) &bull; Bank ${u.bankSharePct}% &bull; <span style="color:#d97706; font-weight:700;">Bersyarat Ketat</span> &bull; IJP: ${u.ijpRate}${aiTag}`;
     }
   }
 }
@@ -4719,8 +4733,10 @@ function buildDynamicCaseInsights(proj, m) {
     });
   }
 
-  // Pemisahan Baris 1: Rekomendasi Porsi Coverage Asuransi Kredit Askrindo (Hilangkan ambiguitas 0% vs 55%)
-  const effectiveCovPct = (m.score < 50 || m.gp23 < 0 || m.cashGapAtSCFMaturity_Actual > 30) ? 55 : (m.recCoveragePct || 70);
+  // Pemisahan Baris 1: Rekomendasi Porsi Coverage Asuransi Kredit Askrindo (Konsisten Single Source of Truth)
+  const effectiveCovPct = (typeof resolveAuthoritativeCoveragePct === 'function')
+    ? resolveAuthoritativeCoveragePct(proj, m)
+    : ((m.score < 50 || m.gp23 < 0 || m.cashGapAtSCFMaturity_Actual > 30) ? 55 : (m.recCoveragePct || 70));
   const maxCoverNominal = proj.requestedPlafond * (effectiveCovPct / 100);
   const bankRiskSharingNominal = proj.requestedPlafond - maxCoverNominal;
   mitigations.push({
@@ -4971,6 +4987,7 @@ function renderGradeRiskTab(proj, m) {
 
   const negativeDrivers = m.scoreComponents.filter((c) => c.lostPts >= c.maxPts * 0.35);
   const positiveDrivers = m.scoreComponents.filter((c) => c.earnedPts >= c.maxPts * 0.65);
+  const u = getUnifiedDecisionSafe(proj, m);
 
   const stepperHTML = ASKRINDO_GRADE_CATALOG.map((g) => {
     const isActive = g.grade === m.shortGrade;
@@ -4995,31 +5012,36 @@ function renderGradeRiskTab(proj, m) {
         ${stepperHTML}
       </div>
 
-      <div style="background:${m.gradeMeta.bg}; border:1.5px solid ${m.gradeMeta.color}; border-radius:8px; padding:0.6rem 0.8rem; margin-bottom:0.6rem; display:grid; grid-template-columns: 1.5fr 1fr 1fr 1.2fr; gap:0.55rem; align-items:center;">
+      <div style="background:${u.decisionBg}; border:1.5px solid ${u.decisionAccent}; border-radius:8px; padding:0.6rem 0.8rem; margin-bottom:0.6rem; display:grid; grid-template-columns: 1.5fr 1fr 1.1fr 1.2fr; gap:0.55rem; align-items:center;">
         <div>
-          <div style="font-size:0.66rem; text-transform:uppercase; font-weight:700; color:${m.gradeMeta.color};">Hasil Penetapan Rating Akseptasi</div>
+          <div style="font-size:0.66rem; text-transform:uppercase; font-weight:700; color:${m.gradeMeta.color};">Hasil Penetapan Rating Kuantitatif (DCC-SWCM)</div>
           <div style="font-size:1.1rem; font-weight:900; color:${m.gradeMeta.color};">RATING ${m.riskGrade}</div>
           <div style="font-size:0.68rem; color:#1e293b;">Skor Komposit: <strong>${m.score} / 100</strong> (${fmtNum(m.totalRawScore, 1)} Poin)</div>
         </div>
         <div>
-          <div style="font-size:0.64rem; color:#475569;">Maksimal Coverage Asuransi Kredit</div>
-          <div style="font-size:0.92rem; font-weight:800; color:#0f172a;">${m.isInitialReject ? `Maks ${m.recCoveragePct || (m.gradeMeta && m.gradeMeta.maxCoverage) || 50}% (Apabila Disetujui)` : `${m.recCoveragePct || 70}% Plafond`}</div>
-          <div style="font-size:0.63rem; color:#64748b;">Risk Sharing Bank: ${100 - (m.recCoveragePct || (m.isInitialReject ? 50 : 70))}% ${m.isInitialReject ? '(Apabila Disetujui)' : ''}</div>
+          <div style="font-size:0.64rem; color:#475569;">Porsi Coverage Asuransi Kredit ${u.isAISynthesized ? '(Terpadu AI)' : ''}</div>
+          <div style="font-size:0.92rem; font-weight:800; color:#0f172a;">${u.isTolak ? `Opsi Maks ${u.coveragePct}%` : `${u.coveragePct}% Plafond`} (${fmtRp(u.guaranteedNominal, true)})</div>
+          <div style="font-size:0.63rem; color:#64748b;">Risk Sharing ${proj.bankName}: ${u.bankSharePct}% (${fmtRp(u.bankShareNominal, true)})</div>
         </div>
         <div>
-          <div style="font-size:0.64rem; color:#475569;">Indikasi Rate IJP Askrindo</div>
-          <div style="font-size:0.82rem; font-weight:800; color:var(--askrindo-blue);">${m.ijpRate}</div>
-          <div style="font-size:0.63rem; color:#64748b;">${m.isInitialReject ? 'Skema awal berisiko tinggi; penjaminan membutuhkan mitigasi restrukturisasi komite' : 'Berdasarkan profil risiko siklus kas'}</div>
+          <div style="font-size:0.64rem; color:#475569;">Indikasi Rate IJP &amp; Aktuaria</div>
+          <div style="font-size:0.82rem; font-weight:800; color:var(--askrindo-blue);">${u.ijpRate}</div>
+          <div style="font-size:0.63rem; color:#64748b;">${u.pricingNote}</div>
         </div>
         <div>
-          <div style="font-size:0.64rem; color:#475569;">Rekomendasi Keputusan Komite</div>
-          <div style="font-size:0.74rem; font-weight:800; color:${m.gradeMeta.color};">${m.decision}</div>
+          <div style="font-size:0.64rem; color:#475569;">Keputusan Underwriting Final</div>
+          <div style="font-size:0.74rem; font-weight:800; color:${u.decisionColor};">${u.verdictTitle}</div>
         </div>
       </div>
 
       ${m.hasKnockOutCap ? `
       <div style="background:#fef2f2; border:1px solid #fca5a5; border-left:4px solid #dc2626; padding:0.45rem 0.65rem; border-radius:6px; margin-bottom:0.6rem; font-size:0.71rem; color:#991b1b;">
         &#9888; <strong>Aturan Veto / Hard-Cap Grade Underwriting Aktif:</strong> Karena debitur mengalami <strong>Gross Loss (${fmtPct(m.gpm23)})</strong> sekaligus <strong>Mismatch Tenor Berat (Siklus Gross ${fmtNum(m.grossCycle23, 1)} hr > Tenor ${m.scfTenor} hr)</strong>, maka Risk Grade otomatis terkunci maksimal pada zona <strong>Precautionary / High Risk (CCC / Score &le; 55)</strong> hingga struktur transaksi dimodifikasi menjadi <em>Ring-Fenced Self-Liquidating</em>.
+      </div>` : ''}
+
+      ${u.convergenceBridgeHTML ? `
+      <div style="background:#f8fafc; border:1px solid #cbd5e1; border-left:4px solid #0284c7; padding:0.5rem 0.7rem; border-radius:6px; margin-bottom:0.6rem;">
+        ${u.convergenceBridgeHTML}
       </div>` : ''}
 
       <div class="grid-2" style="margin-bottom:0.6rem;">
@@ -5873,8 +5895,12 @@ function renderDashboardTab(proj, m) {
   document.getElementById('kpiSustainableLimit').textContent =
     m.sustainableLimitBaseline > 0 ? fmtRp(m.sustainableLimitBaseline, true) : `Rp 0 (Mitigasi)`;
   document.getElementById('kpiRequestedLimit').textContent = `Diajukan: ${fmtRp(proj.requestedPlafond, true)}`;
+  const uDash = getUnifiedDecisionSafe(proj, m);
   const covEl = document.getElementById('kpiCoverageRatio');
-  covEl.textContent = m.sustainableLimitBaseline > 0 ? `Cov ${m.recCoveragePct}%` : `Ring-Fenced: ${fmtRp(m.recommendedMitigatedLimit, true)}`;
+  covEl.textContent = uDash.isTolak
+    ? `Opsi Maks ${uDash.coveragePct}%`
+    : (m.sustainableLimitBaseline > 0 ? `Cov ${uDash.coveragePct}%` : `Cov ${uDash.coveragePct}% (Ring-Fenced)`);
+  covEl.title = `${uDash.verdictTitle}: Coverage Askrindo ${uDash.coveragePct}% (${fmtRp(uDash.guaranteedNominal, true)}) | Risk-Sharing ${proj.bankName} ${uDash.bankSharePct}%`;
   covEl.style.color = m.sustainableLimitBaseline > 0 ? 'var(--askrindo-green)' : 'var(--askrindo-gold)';
   document.getElementById('kpiCardPlafond').className = `kpi-card ${m.sustainableLimitBaseline > 0 ? 'kpi-green' : 'kpi-gold'}`;
 
@@ -6664,6 +6690,7 @@ function renderCaseStudyQATab(proj, m) {
   }
 
   const ins = buildDynamicCaseInsights(proj, m);
+  const u = getUnifiedDecisionSafe(proj, m);
   const turnaroundSim = evaluateScenarioParams(proj, m, {
     gpm: Math.max(10.5, m.minRequiredGPM),
     doi: m.targetSafeDOI,
@@ -6682,9 +6709,12 @@ function renderCaseStudyQATab(proj, m) {
           <strong>Kasus&bull; Aktif:</strong> <span style="color:var(--askrindo-blue); font-weight:700;">${proj.companyName}</span>
           <span style="color:var(--text-muted); margin-left:0.35rem;">| Bank: <strong>${proj.bankName}</strong> | Plafond: <strong>${fmtRp(proj.requestedPlafond)}</strong></span>
         </div>
-        <div>
+        <div style="display:flex; gap:0.45rem; align-items:center; flex-wrap:wrap;">
           <span class="grade-badge ${m.gradeMeta.badgeCls}">
-            Skor: ${m.score}/100 (Grade ${m.shortGrade})  -  ${m.decision}
+            Skor DCC-SWCM: ${m.score}/100 (Grade ${m.shortGrade})
+          </span>
+          <span class="${u.decisionPillClass}" style="font-size:0.72rem; padding:3px 10px;">
+            ${u.verdictTitle} &bull; Coverage ${u.coveragePct}%
           </span>
         </div>
       </div>
@@ -6697,23 +6727,23 @@ function renderCaseStudyQATab(proj, m) {
         <div class="dual-stage-header">
           <div>
             <span style="font-size:0.68rem; font-weight:800; text-transform:uppercase; color:#64748b; letter-spacing:0.3px;">
-              Keputusan Dual-Stage Underwriting Asuransi Kredit ASCA:
+              Keputusan Underwriting Terpadu ASCA ${u.isAISynthesized ? '(DCC-SWCM + 5C + Forensik/Aktuaria + Live AI)' : '(Dual-Stage DCC-SWCM)'}:
             </span>
             <div style="margin-top:0.2rem; display:flex; gap:0.5rem; align-items:center; flex-wrap:wrap;">
-              <span class="${m.isInitialReject ? 'dual-stage-badge-stage1' : (m.isLayak ? 'dual-stage-badge-stage2' : 'dual-stage-badge-stage1')}">
-                ${m.stage1Decision}
+              <span class="${u.isTolak ? 'dual-stage-badge-stage1' : 'dual-stage-badge-stage2'}">
+                ${u.verdictTitle}
               </span>
-              ${m.isLayak ? `
+              ${u.isLayak ? `
                 <span class="cover-badge cover-approved">
-                  Coverage Askrindo: Disetujui Penuh ${m.recCoveragePct || 70}% (Layak Dijamin) &bull; Rekomendasi Tarif IJP: ${m.ijpRate || '1,25% - 1,60% p.a.'}
+                  Coverage Askrindo Final: ${u.coveragePct}% (${fmtRp(u.guaranteedNominal, true)}) &bull; Risk Sharing ${proj.bankName} ${u.bankSharePct}% &bull; IJP: ${u.ijpRate}
                 </span>
-              ` : (m.isInitialReject ? `
-                <span class="cover-badge cover-conditional">
-                  Tidak Layak (Apabila Disetujui Maksimal Coverage ${m.recCoveragePct || 55}%) &bull; Risk Sharing ${proj.bankName} ${100 - (m.recCoveragePct || 55)}% &bull; Rekomendasi Tarif IJP: ${m.ijpRate || '3,75% - 4,50% p.a.'}
+              ` : (u.isTolak ? `
+                <span class="cover-badge cover-danger">
+                  Tidak Layak Awal (Opsi Komite Maks Coverage ${u.coveragePct}% / ${fmtRp(u.guaranteedNominal, true)}) &bull; Risk Sharing ${proj.bankName} ${u.bankSharePct}% &bull; IJP: ${u.ijpRate}
                 </span>
               ` : `
                 <span class="cover-badge cover-conditional">
-                  Rekomendasi Coverage Bersyarat: Maks ${m.recCoveragePct || 60}% &bull; Rekomendasi Tarif IJP: ${m.ijpRate || '2,10% - 2,85% p.a.'}
+                  Rekomendasi Coverage Bersyarat Final: ${u.coveragePct}% (${fmtRp(u.guaranteedNominal, true)}) &bull; Risk Sharing ${proj.bankName} ${u.bankSharePct}% &bull; IJP: ${u.ijpRate}
                 </span>
               `)}
             </div>
@@ -6724,10 +6754,12 @@ function renderCaseStudyQATab(proj, m) {
         </div>
 
         <div style="font-size:0.71rem; color:#334155; line-height:1.45; margin-bottom:0.55rem; background:#f8fafc; padding:0.5rem 0.7rem; border-radius:6px; border:1px solid #e2e8f0;">
-          <strong>${proj.aiAnalysis?.data?.executive_summary ? 'Ringkasan Analisa Underwriting (Live ASCA Cognitive AI):' : 'Ringkasan Analisa Underwriting Sistem:'}</strong> ${proj.aiAnalysis?.data?.executive_summary ? (typeof escapeHtmlSafe === 'function' ? escapeHtmlSafe(proj.aiAnalysis.data.executive_summary) : proj.aiAnalysis.data.executive_summary) : m.stage1Summary}
+          ${proj.aiAnalysis?.data
+            ? (u.convergenceBridgeHTML || `<strong>Ringkasan Analisa Terpadu (Live AI):</strong> ${typeof escapeHtmlSafe === 'function' ? escapeHtmlSafe(proj.aiAnalysis.data.executive_summary || '') : (proj.aiAnalysis.data.executive_summary || '')}`)
+            : `<strong>Ringkasan Analisa Underwriting Sistem:</strong> ${m.stage1Summary}`}
         </div>
 
-        ${(typeof renderAIConditionalApprovalBlockHTML === 'function' && renderAIConditionalApprovalBlockHTML(proj, m)) || (m.isLayak ? `
+        ${(typeof renderAIConditionalApprovalBlockHTML === 'function' && renderAIConditionalApprovalBlockHTML(proj, m)) || (u.isLayak ? `
           <div style="border-top:1px dashed #86efac; padding-top:0.5rem;">
             <div style="font-size:0.74rem; font-weight:800; color:#166534; margin-bottom:0.4rem; display:flex; justify-content:space-between; align-items:center;">
               <span>Rekomendasi Persetujuan Penjaminan Kredit Askrindo (Layak Dijamin):</span>
@@ -6735,8 +6767,8 @@ function renderCaseStudyQATab(proj, m) {
             </div>
             <div class="grid-2" style="gap:0.45rem;">
               <div class="term-card" style="border-color:#bbf7d0; background:#f0fdf4;">
-                <div class="term-title"><span style="color:#166534;">1. Porsi Penjaminan &amp; Tarif IJP</span><span style="color:#15803d;">Coverage ${m.recCoveragePct || 70}% | IJP ${m.ijpRate || '1,25% - 1,60% p.a.'}</span></div>
-                <div class="term-desc">Fasilitas kredit modal kerja debitur memenuhi standar underwriting. Rekomendasi coverage penjaminan Askrindo disetujui sebesar <strong>${m.recCoveragePct || 70}% (${fmtRp((proj.requestedPlafond || 0) * ((m.recCoveragePct || 70) / 100), true)})</strong> dengan tarif premi IJP standar <strong>${m.ijpRate}</strong>.</div>
+                <div class="term-title"><span style="color:#166534;">1. Porsi Penjaminan &amp; Tarif IJP</span><span style="color:#15803d;">Coverage ${u.coveragePct}% | IJP ${u.ijpRate}</span></div>
+                <div class="term-desc">Fasilitas kredit modal kerja debitur memenuhi standar underwriting. Rekomendasi coverage penjaminan Askrindo disetujui sebesar <strong>${u.coveragePct}% (${fmtRp(u.guaranteedNominal, true)})</strong> dengan tarif premi IJP standar <strong>${u.ijpRate}</strong>.</div>
               </div>
               <div class="term-card" style="border-color:#bbf7d0; background:#f0fdf4;">
                 <div class="term-title"><span style="color:#166534;">2. Agunan Pokok &amp; Pengikatan</span><span style="color:#15803d;">${proj.collateralPrimaryType || 'Fidusia Persediaan / Piutang'}</span></div>
@@ -6752,16 +6784,16 @@ function renderCaseStudyQATab(proj, m) {
               </div>
             </div>
           </div>
-        ` : (m.isInitialReject ? `
+        ` : `
           <div style="border-top:1px dashed #cbd5e1; padding-top:0.5rem;">
             <div style="font-size:0.74rem; font-weight:800; color:#0f766e; margin-bottom:0.4rem; display:flex; justify-content:space-between; align-items:center;">
-              <span>Opsi Persetujuan Bersyarat Jika Analis / Komite Hendak Menyetujui (7 Syarat Wajib Covenants):</span>
+              <span>${u.isTolak ? 'Opsi Persetujuan Bersyarat Jika Analis / Komite Hendak Menyetujui (7 Syarat Wajib Covenants):' : 'Ketentuan Persetujuan Bersyarat & Mitigasi Ketat Askrindo (7 Syarat Wajib Covenants):'}</span>
               <span style="font-size:0.68rem; background:#ccfbf1; color:#0f766e; padding:2px 8px; border-radius:4px; font-weight:700;">Wajib Dipenuhi Sebelum Penerbitan Polis</span>
             </div>
             <div class="grid-2" style="gap:0.45rem;">
               <div class="term-card">
-                <div class="term-title"><span>1. Pembatasan Coverage Askrindo &amp; Rekomendasi Tarif IJP</span><span style="color:#0284c7;">Maks ${m.recCoveragePct || 55}% | IJP ${m.ijpRate || '3,75% - 4,50% p.a.'}</span></div>
-                <div class="term-desc">Plafon dijamin Askrindo dibatasi maksimal ${m.recCoveragePct || 55}% (${fmtRp(proj.requestedPlafond * ((m.recCoveragePct || 55) / 100), true)}), ${100 - (m.recCoveragePct || 55)}% risk sharing oleh ${proj.bankName}. Jika disetujui bersyarat oleh Komite Pemutus, <strong>Rekomendasi Tarif IJP adalah ${m.ijpRate || '3,75% - 4,50% p.a.'}</strong> (memuat <em>High-Risk Loading Premium</em>) dengan syarat wajib penyediaan Cash Collateral / Deposito minimal 10-20% serta restrukturisasi transaksi menjadi <em>Ring-Fenced Self-Liquidating</em>.</div>
+                <div class="term-title"><span>1. Pembatasan Coverage Askrindo &amp; Rekomendasi Tarif IJP</span><span style="color:#0284c7;">Coverage ${u.coveragePct}% | Bank ${u.bankSharePct}%</span></div>
+                <div class="term-desc">Plafon dijamin Askrindo dibatasi maksimal <strong>${u.coveragePct}% (${fmtRp(u.guaranteedNominal, true)})</strong>, <strong>${u.bankSharePct}% (${fmtRp(u.bankShareNominal, true)})</strong> risk sharing oleh ${proj.bankName}. <strong>Rekomendasi Tarif IJP adalah ${u.ijpRate}</strong> dengan syarat wajib penyediaan Cash Collateral / Sinking Fund proporsional 10-20% serta restrukturisasi transaksi menjadi <em>Ring-Fenced Self-Liquidating</em>.</div>
               </div>
               <div class="term-card">
                 <div class="term-title"><span>${isMaritimeOrImportRisk(proj) ? '2. Wajib Asuransi Marine Cargo' : (proj.procurementMethod === 'domestic' ? '2. Wajib Asuransi Inland Transit' : '2. Proteksi Aset & Kebakaran (Property/PAR)')}</span><span style="color:#0284c7;">${isMaritimeOrImportRisk(proj) ? 'ICC (A) All Risks' : (proj.procurementMethod === 'domestic' ? 'All Risks Darat' : 'Property All Risks')}</span></div>
@@ -6772,7 +6804,7 @@ function renderCaseStudyQATab(proj, m) {
                 <div class="term-desc">Jaminan tambahan berupa ${proj.collateralAdditionalType || 'Aset Tetap'} diikat ${proj.collateralAdditionalBinding || 'Hak Tanggungan Peringkat I'} minimal 120% (${fmtRp(proj.requestedPlafond * 1.2, true)}) dari nilai jaminan terdaftar (${fmtRp((typeof proj.collateralAdditionalVal === 'number' && proj.collateralAdditionalVal > 0) ? proj.collateralAdditionalVal : (proj.fin23?.fa || 0), true)}) untuk melengkapi Agunan Pokok (${proj.collateralPrimaryType || 'Persediaan Barang'} - ${fmtRp((typeof proj.collateralPrimaryVal === 'number' && proj.collateralPrimaryVal > 0) ? proj.collateralPrimaryVal : (proj.fin23?.inv || 0), true)}).</div>
               </div>
               <div class="term-card">
-                <div class="term-title"><span>4. KMK Backup sebagai Buffer Likuiditas</span><span style="color:#0284c7;">Tranche Bertahap</span></div>
+                <div class="term-title"><span>4. Pencairan Bertahap (Phased Tranching)</span><span style="color:#0284c7;">Tranche Bertahap</span></div>
                 <div class="term-desc">Maksimal ${fmtRp(m.recommendedTrancheSize, true)} per tranche berbasis bukti invoice tagihan riil (tanpa drawing di muka).</div>
               </div>
               <div class="term-card">
@@ -6789,7 +6821,7 @@ function renderCaseStudyQATab(proj, m) {
               </div>
             </div>
           </div>
-        ` : ''))}
+        `)}
       </div>
 
       ${(typeof renderAICriticalAndMitigationBlocksHTML === 'function' && renderAICriticalAndMitigationBlocksHTML(proj, m)) || `
@@ -6892,7 +6924,7 @@ function renderCaseStudyQATab(proj, m) {
               <tr>
                 <td><strong>Rekomendasi Porsi Coverage Asuransi Kredit Askrindo</strong></td>
                 <td class="num-col">Plafond Diajukan: ${fmtRp(proj.requestedPlafond, true)}</td>
-                <td class="num-col" style="color:#166534; font-weight:700;">Maksimal ${m.recCoveragePct || 55}% (${fmtRp(proj.requestedPlafond * ((m.recCoveragePct || 55) / 100), true)}) | Risk-Sharing ${proj.bankName} ${100 - (m.recCoveragePct || 55)}% (${fmtRp(proj.requestedPlafond * ((100 - (m.recCoveragePct || 55)) / 100), true)})</td>
+                <td class="num-col" style="color:#166534; font-weight:700;">Maksimal ${u.coveragePct}% (${fmtRp(u.guaranteedNominal, true)}) | Risk-Sharing ${proj.bankName} ${u.bankSharePct}% (${fmtRp(u.bankShareNominal, true)})</td>
                 <td>Prudent underwriting &amp; pembagian risiko proporsional demi skin-in-the-game</td>
               </tr>
               <tr>
@@ -8062,6 +8094,7 @@ function renderPrintableReport(proj, m) {
 
   const today = new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' });
   const ins = buildDynamicCaseInsights(proj, m);
+  const u = getUnifiedDecisionSafe(proj, m);
   const caseNumber = getProjectCaseNumber(proj);
   const fiveC = m.fiveC || compute5CAnalysis(proj, proj.fin23, m);
   const cf = m.cfProj || computeCashFlowProjection(proj);
@@ -8138,8 +8171,8 @@ function renderPrintableReport(proj, m) {
                   <tr><td style="width:38%;"><strong>Plafond Diajukan</strong></td><td><strong>${fmtRp(proj.requestedPlafond)}</strong> ${proj.usdAmount > 0 ? `(USD ${proj.usdAmount.toLocaleString('id-ID')} @ Rp${proj.fxRate.toLocaleString('id-ID')})` : ''}</td></tr>
                   <tr><td><strong>Tenor Fasilitas</strong></td><td>PK ${proj.pkMonths} Bln | Tenor Utama: ${proj.scfTenorDays} Hr | KMK Backup: ${proj.kmkTenorDays} Hr</td></tr>
                   <tr><td><strong>Suku Bunga Kredit</strong></td><td>${proj.interestRate}% p.a. Efektif</td></tr>
-                  <tr><td><strong>Skor &amp; Risk Grade</strong></td><td><strong>${m.score} / 100  -  Grade ${m.riskGrade}</strong> (IJP: ${m.ijpRate})</td></tr>
-                  <tr><td><strong>Keputusan Pokok</strong></td><td><strong style="color:${m.gradeMeta.color};">${m.decision}</strong></td></tr>
+                  <tr><td><strong>Skor &amp; Risk Grade</strong></td><td><strong>${m.score} / 100  -  Grade ${m.riskGrade}</strong> (IJP: ${u.ijpRate})</td></tr>
+                  <tr><td><strong>Keputusan &amp; Coverage Final</strong></td><td><strong style="color:${u.decisionColor};">${u.verdictTitle}</strong> &bull; Coverage <strong>${u.coveragePct}%</strong> (${fmtRp(u.guaranteedNominal, true)})</td></tr>
                 </tbody>
               </table>
             </div>
@@ -8556,8 +8589,8 @@ function renderPrintableReport(proj, m) {
                   <td class="num-col" style="font-size:0.75rem;">100 Poin</td>
                   <td class="num-col" style="font-size:0.78rem; color:${m.gradeMeta.color};">${m.score} / 100</td>
                   <td>
-                    <strong>PENETAPAN RATING AKSEPTASI: <span class="grade-badge ${m.gradeMeta.badgeCls}">${m.shortGrade}</span> (${m.gradeMeta.name})</strong><br/>
-                    Maksimal Coverage Askrindo: <strong>${m.recCoveragePct}%</strong> | Indikasi Tarif IJP: <strong>${m.ijpRate}</strong>
+                    <strong>PENETAPAN RATING AKSEPTASI KUANTITATIF: <span class="grade-badge ${m.gradeMeta.badgeCls}">${m.shortGrade}</span> (${m.gradeMeta.name})</strong><br/>
+                    Coverage Askrindo Final${u.isAISynthesized ? ' (Terpadu AI &amp; DCC-SWCM)' : ''}: <strong>${u.coveragePct}% (${fmtRp(u.guaranteedNominal, true)})</strong> | Risk-Sharing ${proj.bankName}: <strong>${u.bankSharePct}%</strong> | Indikasi Tarif IJP: <strong>${u.ijpRate}</strong>
                   </td>
                 </tr>
               </tbody>
@@ -8585,32 +8618,33 @@ function renderPrintableReport(proj, m) {
             ${typeof renderPrintableAIOpinionHTML === 'function' ? renderPrintableAIOpinionHTML(proj, m) : ''}
 
             <!-- BAGIAN VIII: KEPUTUSAN KOMITE & REKOMENDASI PENJAMINAN -->
-            <div style="border:1.5px solid ${m.isLayak ? '#059669' : (m.isInitialReject ? '#dc2626' : '#d97706')}; border-radius:6px; padding:0.6rem 0.8rem; margin-bottom:0.7rem; background:${m.isLayak ? '#f0fdf4' : (m.isInitialReject ? '#fff5f5' : '#fffbeb')};">
-              <div style="font-weight:900; font-size:0.82rem; color:${m.isLayak ? '#166534' : (m.isInitialReject ? '#991b1b' : '#92400e')}; margin-bottom:0.25rem;">
-                KEPUTUSAN EVALUASI AWAL SISTEM DCC-SWCM: ${m.stage1Decision}
+            <div style="border:1.5px solid ${u.decisionAccent}; border-radius:6px; padding:0.6rem 0.8rem; margin-bottom:0.7rem; background:${u.decisionBg};">
+              <div style="font-weight:900; font-size:0.82rem; color:${u.decisionColor}; margin-bottom:0.25rem;">
+                ${u.isAISynthesized ? 'KEPUTUSAN FINAL UNDERWRITING TERPADU (DCC-SWCM + AKT. + LIVE AI)' : 'KEPUTUSAN EVALUASI SISTEM DCC-SWCM'}: ${u.verdictTitle} &mdash; COVERAGE ${u.coveragePct}%
               </div>
+              ${u.convergenceBridgeHTML ? `<div style="margin-bottom:0.35rem; background:#ffffff; border:1px solid #cbd5e1; border-radius:5px; padding:0.38rem 0.55rem;">${u.convergenceBridgeHTML}</div>` : ''}
               <p style="font-size:0.71rem; line-height:1.4; color:#334155; margin-bottom:0.4rem;">
                 ${proj.aiAnalysis?.data?.executive_summary ? (typeof escapeHtmlSafe === 'function' ? escapeHtmlSafe(proj.aiAnalysis.data.executive_summary) : proj.aiAnalysis.data.executive_summary) : m.stage1Summary}
               </p>
 
-              ${(typeof renderPrintableAIConditionalApprovalHTML === 'function' && renderPrintableAIConditionalApprovalHTML(proj, m)) || (m.isLayak ? `
+              ${(typeof renderPrintableAIConditionalApprovalHTML === 'function' && renderPrintableAIConditionalApprovalHTML(proj, m)) || (u.isLayak ? `
                 <div style="border-top:1px dashed #86efac; padding-top:0.35rem; margin-top:0.35rem;">
                   <div style="font-weight:800; font-size:0.75rem; color:#166534; margin-bottom:0.2rem;">
                     REKOMENDASI PERSETUJUAN PENJAMINAN KREDIT ASKRINDO (LAYAK DIJAMIN):
                   </div>
                   <div style="font-size:0.7rem; color:#1e293b; line-height:1.35;">
-                    Fasilitas Kredit Modal Kerja (KMK) debitur memenuhi standar kelayakan underwriting. Rekomendasi porsi penjaminan Askrindo disetujui sebesar <strong>${m.recCoveragePct}% (${fmtRp(proj.requestedPlafond * (m.recCoveragePct / 100), true)})</strong> dengan indikasi tarif IJP <strong>${m.ijpRate}</strong>, didukung pemenuhan covenants monitoring mutasi kas operasional berkala pada <strong>${proj.bankName}</strong>.
+                    Fasilitas Kredit Modal Kerja (KMK) debitur memenuhi standar kelayakan underwriting. Rekomendasi porsi penjaminan Askrindo disetujui sebesar <strong>${u.coveragePct}% (${fmtRp(u.guaranteedNominal, true)})</strong> dengan indikasi tarif IJP <strong>${u.ijpRate}</strong>, didukung pemenuhan covenants monitoring mutasi kas operasional berkala pada <strong>${proj.bankName}</strong>.
                   </div>
                 </div>
-              ` : (m.isInitialReject ? `
+              ` : (u.isTolak ? `
                 <div style="border-top:1px dashed #fca5a5; padding-top:0.35rem; margin-top:0.35rem;">
                   <div style="font-weight:800; font-size:0.75rem; color:#0f766e; margin-bottom:0.2rem;">
-                    OPSI PERSETUJUAN BERSYARAT KOMITE ASURANSI KREDIT ASKRINDO (REKOMENDASI COVERAGE MAKS ${m.recCoveragePct || 55}%):
+                    OPSI PERSETUJUAN BERSYARAT KOMITE ASURANSI KREDIT ASKRINDO (REKOMENDASI COVERAGE MAKS ${u.coveragePct}%):
                   </div>
                   <div style="font-size:0.7rem; color:#1e293b; line-height:1.35;">
                     Apabila fasilitas disetujui demi kepentingan strategis kemitraan dengan <strong>${proj.bankName}</strong>, transaksi wajib direstrukturisasi dengan <strong>7 Syarat Wajib (Condition Precedent)</strong>:
                     <ol style="margin:0.2rem 0 0.3rem 1.1rem; padding:0;">
-                      <li><strong>Rekomendasi Coverage Askrindo Dibatasi Maksimal ${m.recCoveragePct || 55}%</strong> (${fmtRp(proj.requestedPlafond * ((m.recCoveragePct || 55) / 100), true)}) &amp; Risk Sharing ${proj.bankName} Minimal ${100 - (m.recCoveragePct || 55)}% (${fmtRp(proj.requestedPlafond * ((100 - (m.recCoveragePct || 55)) / 100), true)}), dengan <strong>Rekomendasi Tarif IJP Bersyarat sebesar ${m.ijpRate || '3,75% - 4,50% p.a.'}</strong> (memuat <em>High-Risk Loading Premium</em> + Wajib Cash Collateral / Deposito 10-20% &amp; Restrukturisasi Ring-Fenced).</li>
+                      <li><strong>Rekomendasi Coverage Askrindo Dibatasi Maksimal ${u.coveragePct}%</strong> (${fmtRp(u.guaranteedNominal, true)}) &amp; Risk Sharing ${proj.bankName} Minimal ${u.bankSharePct}% (${fmtRp(u.bankShareNominal, true)}), dengan <strong>Rekomendasi Tarif IJP Bersyarat sebesar ${u.ijpRate}</strong> (memuat <em>High-Risk Loading Premium</em> + Wajib Cash Collateral / Deposito 10-20% &amp; Restrukturisasi Ring-Fenced).</li>
                       ${isMaritimeOrImportRisk(proj) ? `
                         <li><strong>Wajib Asuransi Marine Cargo Askrindo (All Risks Warehouse to Warehouse)</strong> dengan Banker\'s Clause / Loss Payee Askrindo &amp; ${proj.bankName}.</li>
                       ` : (proj.procurementMethod === 'domestic' ? `
@@ -8619,7 +8653,7 @@ function renderPrintableReport(proj, m) {
                         <li><strong>Tidak Diwajibkan Asuransi Marine Cargo</strong> (aktivitas debitur non-pengiriman fisik; mitigasi difokuskan pada asuransi tempat usaha/PAR &amp; escrow rekening giro di ${proj.bankName}).</li>
                       `)}
                       <li><strong>Jaminan Tambahan Fixed Asset Hak Tanggungan Peringkat I &ge; 120%</strong> (${fmtRp(proj.requestedPlafond * 1.2, true)}) guna melengkapi Agunan Pokok Persediaan Barang (${fmtRp(proj.fin23.inv, true)}) yang diikat Fidusia/CMA.</li>
-                      <li><strong>Optimalisasi KMK Backup sebagai Buffer Relaksasi Likuiditas Positif</strong> (penarikan bertahap per tranche maks ${fmtRp(m.recommendedTrancheSize, true)} berbasis bukti invoice riil).</li>
+                      <li><strong>Optimalisasi Pencairan Bertahap sebagai Buffer Likuiditas Positif</strong> (penarikan bertahap per tranche maks ${fmtRp(m.recommendedTrancheSize, true)} berbasis bukti invoice riil).</li>
                       <li><strong>Escrow Account Khusus di ${proj.bankName}</strong> untuk penampungan 100% penerimaan kas hasil penagihan piutang.</li>
                       <li><strong>Covenant Kontrak PO Minimum Gross Margin +${fmtNum(Math.max(8, m.minRequiredGPM), 1)}%</strong> (sesuai struktur biaya &amp; bunga aktual ${proj.companyName}) untuk menjamin arus kas operasional positif.</li>
                       <li><strong>Personal Guarantee (PG) &amp; Corporate Guarantee (CG)</strong> notariil dari pemegang saham pengendali / UBO.</li>
@@ -8629,10 +8663,10 @@ function renderPrintableReport(proj, m) {
               ` : `
                 <div style="border-top:1px dashed #fde68a; padding-top:0.35rem; margin-top:0.35rem;">
                   <div style="font-weight:800; font-size:0.75rem; color:#b45309; margin-bottom:0.2rem;">
-                    KETENTUAN PERSETUJUAN BERSYARAT (MODERATE COVENANTS):
+                    KETENTUAN PERSETUJUAN BERSYARAT (COVERAGE ${u.coveragePct}% | BANK ${u.bankSharePct}%):
                   </div>
                   <div style="font-size:0.7rem; color:#1e293b; line-height:1.35;">
-                    Penjaminan kredit direkomendasikan dengan pembatasan coverage maksimal <strong>${m.recCoveragePct}%</strong> dan indikasi tarif IJP <strong>${m.ijpRate}</strong>, disertai covenants monitoring escrow account dan penarikan kredit bertahap (tranching) di <strong>${proj.bankName}</strong>.
+                    Penjaminan kredit direkomendasikan dengan porsi coverage <strong>${u.coveragePct}% (${fmtRp(u.guaranteedNominal, true)})</strong>, risk-sharing ${proj.bankName} <strong>${u.bankSharePct}%</strong>, dan indikasi tarif IJP <strong>${u.ijpRate}</strong>, disertai covenants monitoring escrow account dan penarikan kredit bertahap (tranching) di <strong>${proj.bankName}</strong>.
                   </div>
                 </div>
               `))}

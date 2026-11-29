@@ -629,6 +629,13 @@ function sanitizeProjectData(p) {
   if (!merged.associationMemberNo) merged.associationMemberNo = '';
   if (!merged.associationNotes) merged.associationNotes = '';
   if (!merged.negativeNews) merged.negativeNews = 'clean';
+  if (!Array.isArray(merged.externalFactors)) merged.externalFactors = [];
+  if (typeof merged.externalFactorsNote !== 'string') merged.externalFactorsNote = '';
+  if (typeof merged.interimPeriod !== 'string') merged.interimPeriod = '';
+  if (typeof merged.interimStatus !== 'string' || !merged.interimStatus) merged.interimStatus = 'none';
+  if (merged.interimRev === undefined) merged.interimRev = null;
+  if (merged.interimEat === undefined) merged.interimEat = null;
+  if (typeof merged.interimNotes !== 'string') merged.interimNotes = '';
   return merged;
 }
 
@@ -8766,10 +8773,87 @@ function populateFormInputs(proj) {
     selAuditPop.value = (proj.auditStatus !== 'unaudited' && proj.auditStatus !== 'inhouse') ? 'audited' : 'unaudited';
   }
 
+  const extKeys = ['covid_lockdown', 'supply_chain', 'fx_commodity', 'capex_expansion', 'regulation_policy', 'force_majeure'];
+  const activeExt = Array.isArray(proj.externalFactors) ? proj.externalFactors : [];
+  extKeys.forEach((k) => {
+    const chk = document.getElementById(`chk_ext_${k}`);
+    if (chk) chk.checked = activeExt.includes(k);
+  });
+  setVal('inp_externalFactorsNote', proj.externalFactorsNote || '');
+  setVal('inp_interimPeriod', proj.interimPeriod || '');
+  setVal('inp_interimStatus', proj.interimStatus || 'none');
+  setVal('inp_interimRev', proj.interimRev, true);
+  setVal('inp_interimEat', proj.interimEat, true);
+  setVal('inp_interimNotes', proj.interimNotes || '');
+
   const m = computeDCCSWCM(proj);
   updateFinancialStatementTableComputed(proj, m);
   updateCollateralCardDisplay(proj);
+  updateExternalContextCardDisplay(proj);
   updateAuditStatusBar(proj, m);
+}
+
+function getAutoMacroContextNotes(proj) {
+  const y1 = Number(proj?.year1 || 2022);
+  const y2 = Number(proj?.year2 || 2023);
+  const years = [y1, y2].filter(y => y >= 2000 && y <= 2100);
+  const notes = [];
+  const hasCovid = years.some(y => y >= 2020 && y <= 2022);
+  const hasPostCovidShock = years.some(y => y === 2022 || y === 2023);
+  const has2024Plus = years.some(y => y >= 2024);
+  if (hasCovid) {
+    notes.push('Periode 2020-2022 mencakup masa Pandemi COVID-19 & kebijakan PSBB/PPKM (pembatasan mobilitas, gangguan distribusi, dan penurunan permintaan temporer).');
+  }
+  if (hasPostCovidShock) {
+    notes.push('Periode 2022-2023 dipengaruhi efek transisi pasca-PPKM, lonjakan harga komoditas global, kenaikan suku bunga acuan (BI Rate/Fed), serta volatilitas kurs USD/IDR.');
+  }
+  if (has2024Plus) {
+    notes.push('Periode 2024+ mencerminkan fase normalisasi pasca-pandemi dengan dinamika daya beli domestik & fluktuasi nilai tukar.');
+  }
+  if (y2 <= 2023) {
+    notes.push(`Laporan keuangan terakhir (${y2}) berjarak lebih dari 1 tahun dari kondisi berjalan — evaluasi kelayakan wajib membedakan gangguan eksternal historis vs kinerja pemulihan terbaru (interim).`);
+  }
+  return notes;
+}
+
+function updateExternalContextCardDisplay(proj) {
+  if (!proj) return;
+  const hintEl = document.getElementById('autoMacroContextHint');
+  const badgeEl = document.getElementById('externalContextSummaryBadge');
+  const y1 = proj.year1 || 2022;
+  const y2 = proj.year2 || 2023;
+  const autoNotes = getAutoMacroContextNotes(proj);
+
+  if (hintEl) {
+    hintEl.innerHTML = `<strong>Deteksi Konteks Makro Otomatis (${y1}&ndash;${y2}):</strong> ${autoNotes.join(' ')}`;
+  }
+
+  if (badgeEl) {
+    const extCount = Array.isArray(proj.externalFactors) ? proj.externalFactors.length : 0;
+    const statusMap = {
+      turnaround_profit: 'Turnaround Laba Positif',
+      improving_bep: 'Tren Membaik / BEP',
+      stable_positive: 'Stabil Positif',
+      still_distressed: 'Masih Tertekan'
+    };
+    const stLabel = statusMap[proj.interimStatus] || '';
+    const hasInterim = !!(stLabel || proj.interimPeriod || (typeof proj.interimEat === 'number' && proj.interimEat !== 0));
+    if (extCount > 0 || hasInterim) {
+      const parts = [];
+      if (extCount > 0) parts.push(`${extCount} Faktor Eksternal`);
+      if (stLabel) parts.push(`${proj.interimPeriod ? proj.interimPeriod + ': ' : ''}${stLabel}`);
+      else if (proj.interimPeriod) parts.push(`Interim: ${proj.interimPeriod}`);
+      badgeEl.textContent = parts.join(' | ');
+      badgeEl.style.background = proj.interimStatus === 'turnaround_profit' || proj.interimStatus === 'stable_positive' ? '#dcfce7' : '#e0f2fe';
+      badgeEl.style.color = proj.interimStatus === 'turnaround_profit' || proj.interimStatus === 'stable_positive' ? '#166534' : '#0369a1';
+      badgeEl.style.borderColor = proj.interimStatus === 'turnaround_profit' || proj.interimStatus === 'stable_positive' ? '#86efac' : '#bae6fd';
+    } else {
+      badgeEl.textContent = `Auto-Deteksi Makro (${y1}-${y2})`;
+      badgeEl.style.background = '#eff6ff';
+      badgeEl.style.color = '#1d4ed8';
+      badgeEl.style.borderColor = '#bfdbfe';
+    }
+  }
 }
 
 function updateCollateralCardDisplay(proj) {
@@ -9232,6 +9316,21 @@ function syncInputsToModel() {
   proj.collateralAdditionalBinding = getStr('inp_collateralAdditionalBinding');
   proj.collateralAdditionalDesc = getStr('inp_collateralAdditionalDesc');
 
+  // Konteks Faktor Eksternal & Kinerja Interim / Pemulihan Terbaru (Section E)
+  const extKeysSync = ['covid_lockdown', 'supply_chain', 'fx_commodity', 'capex_expansion', 'regulation_policy', 'force_majeure'];
+  const syncedExt = [];
+  extKeysSync.forEach((k) => {
+    const chk = document.getElementById(`chk_ext_${k}`);
+    if (chk && chk.checked) syncedExt.push(k);
+  });
+  proj.externalFactors = syncedExt;
+  proj.externalFactorsNote = getStr('inp_externalFactorsNote');
+  proj.interimPeriod = getStr('inp_interimPeriod');
+  proj.interimStatus = getStr('inp_interimStatus') || 'none';
+  proj.interimRev = getFmtNumOrNull('inp_interimRev');
+  proj.interimEat = getFmtNumOrNull('inp_interimEat');
+  proj.interimNotes = getStr('inp_interimNotes');
+
   // Status Audit Laporan Keuangan (Otomatis dari hasil AI OCR, dapat disesuaikan)
   const selAuditSync = document.getElementById('sel_auditStatus');
   if (selAuditSync && (selAuditSync.value === 'unaudited' || selAuditSync.value === 'audited')) {
@@ -9267,6 +9366,7 @@ function syncInputsToModel() {
   const m = computeDCCSWCM(proj);
   updateFinancialStatementTableComputed(proj, m);
   updateCollateralCardDisplay(proj);
+  updateExternalContextCardDisplay(proj);
   updateAuditStatusBar(proj, m);
 
   // Update dynamic year labels
@@ -12655,7 +12755,8 @@ const INPUT_SECTIONS_STATE = {
   secA: true, // true = terbuka (tampil), false = tertutup (sembunyi)
   secB: true,
   secC: true,
-  secD: true
+  secD: true,
+  secE: true
 };
 
 function handleCardHeaderToggle(secId, event) {
@@ -12670,7 +12771,8 @@ function toggleInputSection(secId, forceState) {
     secA: { card: 'cardInputSecA', body: 'bodyInputSecA', btn: 'btnToggleSecA', lbl: 'lblToggleSecA' },
     secB: { card: 'cardInputSecB', body: 'bodyInputSecB', btn: 'btnToggleSecB', lbl: 'lblToggleSecB' },
     secC: { card: 'cardCollateralInput', body: 'bodyInputSecC', btn: 'btnToggleSecC', lbl: 'lblToggleSecC' },
-    secD: { card: 'cardInputSecD', body: 'bodyInputSecD', btn: 'btnToggleSecD', lbl: 'lblToggleSecD' }
+    secD: { card: 'cardInputSecD', body: 'bodyInputSecD', btn: 'btnToggleSecD', lbl: 'lblToggleSecD' },
+    secE: { card: 'cardInputSecE', body: 'bodyInputSecE', btn: 'btnToggleSecE', lbl: 'lblToggleSecE' }
   };
 
   const item = cardMap[secId];
@@ -12701,7 +12803,7 @@ function toggleInputSection(secId, forceState) {
 }
 
 function toggleAllInputSections(openAll) {
-  ['secA', 'secB', 'secC', 'secD'].forEach(secId => {
+  ['secA', 'secB', 'secC', 'secD', 'secE'].forEach(secId => {
     toggleInputSection(secId, openAll);
   });
 }

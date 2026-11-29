@@ -11,6 +11,11 @@ const ASCA_AI_MODELS = [
   'gemini-flash-lite-latest'
 ];
 
+const ASCA_AI_SCHEMA_VERSION = 3; // v3: Macro/External Context + Interim Turnaround + Commercial Realism + Conditional Coverage Guardrail
+function isAIAnalysisFresh(cached, fp) {
+  return !!(cached && cached.data && cached.fingerprint === fp && (cached.schemaVersion || 1) >= ASCA_AI_SCHEMA_VERSION);
+}
+
 let aiAnalysisInFlight = false;
 let aiCopilotInFlight = false;
 let aiCopilotOpen = false;
@@ -151,6 +156,17 @@ function computeProjectDataFingerprint(proj) {
       nStr(proj.mgmtExperience), nStr(proj.mgmtCapability), nNum(proj.completedProjectsCount),
       nStr(proj.supplierSupport), nStr(proj.externalRatingAward), nStr(proj.otherBizExperience),
       nStr(proj.askrindoHistory), nNum(proj.askrindoCustYears), nStr(proj.askrindoClaimHistory), nStr(proj.askrindoPremiumHistory)
+    ],
+    ext: [
+      Array.isArray(proj.externalFactors) ? [...proj.externalFactors].sort() : [],
+      nStr(proj.externalFactorsNote)
+    ],
+    itr: [
+      nStr(proj.interimPeriod),
+      nStr(proj.interimStatus || 'none'),
+      nNum(proj.interimRev),
+      nNum(proj.interimEat),
+      nStr(proj.interimNotes)
     ]
   });
 
@@ -566,6 +582,46 @@ function buildCompleteDebtorDossier(proj, m, q) {
       aktuaria_loss_ratio_persen: Number(q.actuarial.lossRatioPct.toFixed(1)),
       aktuaria_breakeven_ijp_persen: Number(q.actuarial.breakEvenIjpPct.toFixed(2))
     } : null,
+    konteks_eksternal_dan_makroekonomi: (() => {
+      const y1 = Number(m.yr1 || proj.year1 || 2022);
+      const y2 = Number(m.yr2 || proj.year2 || 2023);
+      const extLabelMap = {
+        covid_lockdown: 'Pandemi COVID-19 / Kebijakan Lockdown & PPKM (pembatasan mobilitas, distribusi, dan operasi)',
+        supply_chain: 'Gangguan Rantai Pasok & Logistik Global (keterlambatan kontainer/bahan baku)',
+        fx_commodity: 'Fluktuasi Ekstrem Kurs USD/IDR & Lonjakan Harga Komoditas Global',
+        capex_expansion: 'Investasi Capex / Ekspansi Awal Usaha (tekanan margin temporer)',
+        regulation_policy: 'Perubahan Regulasi / Pembatasan Ekspor-Impor / Kebijakan Pemerintah',
+        force_majeure: 'Force Majeure / Bencana Alam / Keterlambatan Pembayaran Proyek'
+      };
+      const userExtFactors = (Array.isArray(proj.externalFactors) ? proj.externalFactors : []).map(k => extLabelMap[k] || k);
+      const autoMacroTimeline = (typeof getAutoMacroContextNotes === 'function') ? getAutoMacroContextNotes(proj) : [];
+      const interimStatusMap = {
+        none: 'Belum ada input data interim terbaru',
+        turnaround_profit: 'PULIH & SUDAH MEMBUKUKAN LABA POSITIF (TURNAROUND TERKONFIRMASI)',
+        improving_bep: 'MEMBAIK SIGNIFIKAN / MENDEKATI BREAKEVEN',
+        stable_positive: 'STABIL POSITIF & BERTUMBUH',
+        still_distressed: 'MASIH MERUGI / BELUM MENUNJUKKAN PEMULIHAN'
+      };
+      return {
+        periode_lapkeu_historis: `${y1}-${y2}`,
+        deteksi_makro_otomatis_indonesia: autoMacroTimeline,
+        faktor_eksternal_terkonfirmasi_analis: userExtFactors,
+        penjelasan_faktor_eksternal_manajemen: proj.externalFactorsNote || '',
+        perkembangan_kinerja_interim_terbaru: {
+          periode: proj.interimPeriod || '-',
+          status_pemulihan: interimStatusMap[proj.interimStatus || 'none'] || interimStatusMap.none,
+          omzet_interim_rp: typeof proj.interimRev === 'number' ? proj.interimRev : null,
+          laba_bersih_interim_rp: typeof proj.interimEat === 'number' ? proj.interimEat : null,
+          catatan_bukti_pemulihan: proj.interimNotes || ''
+        }
+      };
+    })(),
+    pedoman_realisme_komersial_underwriting: {
+      plafond_diajukan_rp: proj.requestedPlafond || 0,
+      batas_wajar_cash_collateral_atau_sinking_fund_rp: Math.round((proj.requestedPlafond || 0) * 0.20),
+      rentang_coverage_opsi_persetujuan_bersyarat: '35% - 75% (DILARANG 0% pada Opsi Persetujuan Bersyarat)',
+      larangan_syarat_tidak_realistis: 'DILARANG meminta setoran modal tunai (fresh cash equity injection) yang besar atau mendekati/melebihi plafond kredit yang sedang diajukan debitur.'
+    },
     catatan_underwriter: proj.customNotes || ''
   };
 }
@@ -664,10 +720,12 @@ async function runRealAIUnderwritingAnalysis(forceRefresh = false) {
 
   const fp = computeProjectDataFingerprint(proj);
   // STRICT CONSISTENCY LOCK: Jangan ubah hasil analisa AI apabila tidak ada penambahan/perubahan data input
-  if (proj.aiAnalysis && proj.aiAnalysis.data && proj.aiAnalysis.fingerprint === fp) {
+  if (isAIAnalysisFresh(proj.aiAnalysis, fp)) {
     showToast('Tidak ada perubahan data input — Hasil Analisa AI tetap terkunci & konsisten.');
     renderAIIntelligenceTab(proj, m);
     renderDashboardAIEnhancements(proj, m);
+    renderCaseStudyQATab(proj, m);
+    renderPrintableReport(proj, m);
     return;
   }
 
@@ -683,14 +741,24 @@ async function runRealAIUnderwritingAnalysis(forceRefresh = false) {
 
   try {
     const dossier = buildCompleteDebtorDossier(proj, m, q);
-    const systemPrompt = `Anda adalah Chief Credit Officer & Senior Principal Underwriter Asuransi Kredit Komersial di PT Asuransi Kredit Indonesia (Persero) / PT Askrindo, dengan spesialisasi analisis laporan keuangan forensik, trade financing, working capital (DCC-SWCM), dan aktuaria penjaminan kredit.
+    const systemPrompt = `Anda adalah Chief Credit Officer & Senior Principal Underwriter Asuransi Kredit Komersial di PT Asuransi Kredit Indonesia (Persero) / PT Askrindo, dengan pengalaman 20+ tahun di pembiayaan korporasi Indonesia, analisis laporan keuangan forensik, siklus ekonomi makro (Through-the-Cycle Underwriting), trade financing (DCC-SWCM), dan aktuaria penjaminan kredit.
 
-PRINSIP MUTLAK ANALISA:
-1. 100% BERBASIS DATA INPUT RIIL yang diberikan dalam JSON dossier. DILARANG KERAS mengarang angka atau memakai contoh perusahaan/komoditas yang tidak ada di dossier.
-2. Kutip angka-angka eksak dari dossier (dalam format Rupiah / Miliar / Persen / Hari) untuk membuktikan setiap argumen Anda.
-3. Berikan analisa yang SANGAT TAJAM, KRITIS, CERDAS, dan SPESIFIK terhadap sektor usaha (${proj.sector}), domisili (${proj.city}), bank mitra (${proj.bankName}), dan skema fasilitas (${proj.facilityType}).
-4. Identifikasi hubungan sebab-akibat tersembunyi antar pos Neraca, Laba Rugi, Arus Kas, Klaim Bank, Altman Z''-Score, rasio forensik, dan Expected Loss (EL) vs Premi IJP Askrindo.
-5. Gunakan Bahasa Indonesia profesional perbankan & asuransi kredit korporasi yang tajam dan langsung ke pokok permasalahan.`;
+PRINSIP MUTLAK ANALISA (WAJIB DIPATUHI 100%):
+1. 100% BERBASIS DATA INPUT RIIL dalam JSON dossier. DILARANG KERAS mengarang angka atau memakai contoh perusahaan/komoditas yang tidak ada di dossier.
+2. WAJIB PAHAM KONTEKS EKSTERNAL, MAKROEKONOMI & THROUGH-THE-CYCLE:
+   - Selalu perhatikan tahun laporan keuangan (${m.yr1}-${m.yr2}) serta data pada "konteks_eksternal_dan_makroekonomi".
+   - Periode 2020-2022 di Indonesia terdampak Pandemi COVID-19 & kebijakan PSBB/PPKM (lockdown) yang membatasi operasional/distribusi; periode 2022-2023 terdampak efek ekor pasca-lockdown, gangguan rantai pasok global, kenaikan suku bunga, dan fluktuasi kurs/komoditas.
+   - WAJIB bedakan antara KERUGIAN AKIBAT GANGGUAN EKSTERNAL TEMPORER (event-driven/cyclical shock seperti COVID-19/lockdown) vs KERUSAKAN STRUKTURAL KRONIS.
+   - Jika dossier mencatat faktor eksternal (seperti COVID-19/Lockdown) DAN/ATAU perkembangan kinerja interim terbaru yang sudah pulih / membukukan laba positif (mis. FY 2024/YTD turnaround), JANGAN menghukum debitur seolah kerugian masa lockdown adalah kebangkrutan permanen! Evaluasi secara objektif potensi turnaround pasca-gangguan dan arahkan ke skema "PERSETUJUAN BERSYARAT KETAT" berbasis bukti kinerja terbaru (Lapkeu Interim/Audited terbaru, Rekening Koran 6 bulan, Faktur Pajak PPN) dan kontrol arus kas ketat.
+   - Jika tahun laporan keuangan historis (<= 2023) minus dan belum ada data interim yang diinput analis, tetap wajib sebutkan faktor konteks makro/pasca-COVID periode tersebut dan tekankan bahwa validasi Lapkeu Interim terbaru (2024/YTD) sangat krusial sebelum mengambil keputusan final.
+3. WAJIB REALISTIS SECARA KOMERSIAL (ANTI-SYARAT MUSTAHIL):
+   - Debitur sedang mengajukan KREDIT sebesar ${fmtRp(proj.requestedPlafond, true)}. DILARANG KERAS menyuruh debitur menyetor tambahan modal tunai (fresh cash equity injection) yang besar atau tidak realistis (seperti meminta setor puluhan miliar tunai padahal debitur sedang mengajukan kredit kerja — bila memiliki kas sebesar itu debitur tidak memerlukan kredit!).
+   - Gunakan instrumen mitigasi perbankan & asuransi kredit yang NYATA dan DAPAT DIEKSEKUSI: (a) Pencairan bertahap (Phased Tranching, mis. Tranche 1 sebesar 30%-40% berbasis PO/Invoice valid), (b) Self-liquidating Escrow Account / Standing Instruction arus bayar buyer, (c) Subordinasi utang pemegang saham eksisting (Shareholder Loan Subordination) & Dividend/Capex Lock (larangan tarik dana pemilik), (d) Optimalisasi pengikatan agunan eksisting (HT Peringkat I / Fidusia / Cessie Piutang), (e) Sinking Fund / Cash Collateral proporsional maksimal 10%-20% dari porsi penjaminan (dapat dibentuk bertahap dari termin penjualan), (f) Verifikasi kinerja interim terbaru & rekening koran 6 bulan terakhir, serta (g) PG/CG Notariil.
+4. ATURAN MUTLAK OPSI PERSETUJUAN BERSYARAT (DILARANG COVERAGE 0%!):
+   - Bagian "conditional_coverage_pct" dan "conditional_approval_covenants" adalah SKEMA JIKA KOMITE PEMUTUS MEMUTUSKAN MENYETUJUI SECARA BERSYARAT.
+   - Oleh karena itu, "conditional_coverage_pct" WAJIB bernilai antara 35 hingga 75 (DILARANG KERAS 0% — coverage 0% artinya sama saja menolak, bukan persetujuan bersyarat!). Contoh: 40%-50% untuk risiko tinggi/turnaround (sehingga Bank Mitra ikut menanggung 50%-60% risiko), 55%-65% untuk risiko menengah, 70%-75% untuk debitur layak.
+   - Di dalam "conditional_approval_covenants", DILARANG menulis "TOLAK PENGAJUAN AWAL" atau "Coverage 0%". Seluruh 5-7 item WAJIB berupa syarat komersial yang konkret, proporsional, dan bisa dieksekusi oleh Bank Mitra & Debitur.
+5. Gunakan Bahasa Indonesia profesional perbankan & asuransi kredit korporasi yang tajam, berimbang, cerdas, dan siap dibaca Direksi/Komite Kredit.`;
 
     const userPrompt = `Lakukan Deep Cognitive Credit Underwriting Analysis terhadap data riil debitur berikut:
 
@@ -729,23 +797,35 @@ Kembalikan HANYA objek JSON valid (tanpa markdown codefence) dengan struktur PER
     "opportunities": ["Peluang riil 1", "Peluang riil 2"],
     "threats": ["Ancaman riil 1", "Ancaman riil 2", "Ancaman riil 3"]
   },
+  "external_context_assessment": {
+    "distress_classification": "GANGGUAN EKSTERNAL TEMPORER (EVENT-DRIVEN / CYCLICAL)" atau "KOMBINASI FAKTOR EKSTERNAL & STRUKTURAL" atau "RISIKO STRUKTURAL INTERNAL" atau "FUNDAMENTAL SEHAT / NORMAL",
+    "macro_period_analysis": "Bedah konteks makroekonomi, pandemi COVID-19/PPKM, kurs/komoditas, atau dinamika kebijakan pada tahun laporan keuangan (${m.yr1}-${m.yr2}) serta dampaknya terhadap angka historis debitur",
+    "post_audit_turnaround_view": "Evaluasi tajam atas data pemulihan/interim terbaru (mis. laba 2024 positif bila diinput analis, atau kebutuhan verifikasi Lapkeu Interim terbaru bila lapkeu masih tahun lama <= 2023)",
+    "normalized_repayment_capacity": "Penilaian objektif kemampuan bayar debitur pada kondisi operasional normal pasca gangguan eksternal (Through-the-Cycle)"
+  },
   "deal_structuring": {
-    "recommended_coverage_pct": angka persen (0-80),
-    "recommended_plafond_strategy": "Strategi plafond, tranching, dan pembagian risiko spesifik dengan bank mitra",
-    "pricing_commentary": "Evaluasi kecukupan indikasi tarif IJP terhadap Expected Loss (EL) & saran negosiasi premi / cash collateral",
-    "conditions_precedent": ["Syarat wajib pra-penerbitan polis 1", "Syarat wajib 2", "Syarat wajib 3", "Syarat wajib 4"],
+    "recommended_coverage_pct": angka persen (35-75 jika Layak/Bersyarat; atau 0 hanya jika Tolak Mutlak tanpa mitigasi),
+    "conditional_coverage_pct": WAJIB angka bulat antara 35 hingga 75 (DILARANG 0! Ini porsi risk-sharing coverage realistis bila Komite memilih Opsi Persetujuan Bersyarat),
+    "recommended_plafond_strategy": "Strategi plafond realistis, pencairan bertahap (phased tranching), dan pembagian risiko (risk sharing) dengan bank mitra — DILARANG meminta setor modal tunai mustahil",
+    "pricing_commentary": "Evaluasi kecukupan indikasi tarif IJP terhadap Expected Loss (EL) & saran skema pricing / sinking fund proporsional (maks 10%-20% porsi penjaminan)",
+    "conditions_precedent": ["Syarat realistis pra-polis 1 (mis. verifikasi Lapkeu Interim/Rekening Koran 6 bln)", "Syarat realistis 2 (mis. pengikatan agunan HT/Fidusia)", "Syarat realistis 3 (mis. Escrow & Dividend Lock)", "Syarat realistis 4"],
     "conditional_approval_covenants": [
       {
-        "title": "Judul syarat persetujuan bersyarat spesifik kasus ini",
-        "badge": "Target singkat (mis. Maks 50% | BEP IJP, HT >= 120%, GPM >= +14%, Escrow 100%, dsb.)",
-        "detail": "Penjelasan operasional konkret mengutip angka riil debitur, bank mitra, jenis agunan, dan metode pengadaan aktual"
+        "title": "Porsi Risk-Sharing Coverage & Pencairan Bertahap (Tranching)",
+        "badge": "Coverage 45%-60% | Tranching",
+        "detail": "Penjelasan skema porsi coverage realistis (bukan 0%), risk-sharing Bank Mitra, dan tahapan drawdown berbasis PO/Invoice"
+      },
+      {
+        "title": "Verifikasi Kinerja Interim & Pengendalian Arus Kas (Escrow)",
+        "badge": "Escrow 100% | Rekening Koran",
+        "detail": "Penjelasan bukti pemulihan/YTD, Standing Instruction escrow, dan mekanisme self-liquidating repayment"
       }
     ],
     "required_documents": [
-      { "title": "Nama dokumen wajib diminta sebelum akseptasi", "detail": "Alasan spesifik mengacu anomali angka debitur" }
+      { "title": "Nama dokumen wajib diminta sebelum akseptasi (wajib mencakup Lapkeu Interim/Terbaru & Rekening Koran 6 bulan bila lapkeu historis lama/terdampak COVID)", "detail": "Alasan spesifik mengacu angka debitur" }
     ],
     "financial_covenants": [
-      { "metric": "Nama Rasio/Metrik", "threshold": "Target numerik eksak", "rationale": "Alasan spesifik dari angka debitur" }
+      { "metric": "Nama Rasio/Metrik", "threshold": "Target numerik realistis", "rationale": "Alasan spesifik dari angka debitur" }
     ],
     "monitoring_protocol": ["Protokol monitoring 1", "Protokol monitoring 2", "Protokol monitoring 3"]
   },
@@ -797,6 +877,7 @@ Pastikan forensic_findings berisi 4-6 item, conditional_approval_covenants beris
     }
 
     proj.aiAnalysis = {
+      schemaVersion: ASCA_AI_SCHEMA_VERSION,
       fingerprint: fp,
       generatedAt: new Date().toISOString(),
       modelUsed: res.modelUsed,
@@ -982,7 +1063,7 @@ function renderAIIntelligenceTab(proj, m, uiState = {}) {
   const q = computeForensicQuantSuite(proj, m);
   const fp = computeProjectDataFingerprint(proj);
   const cached = proj.aiAnalysis && proj.aiAnalysis.data ? proj.aiAnalysis : null;
-  const isFresh = cached && cached.fingerprint === fp;
+  const isFresh = isAIAnalysisFresh(cached, fp);
   const ai = cached ? cached.data : null;
 
   const postureMap = {
@@ -1202,7 +1283,7 @@ function renderAIIntelligenceTab(proj, m, uiState = {}) {
         <div style="background:#fffbeb; border:1.5px solid #fbbf24; border-radius:8px; padding:0.6rem 0.9rem; margin-bottom:0.85rem; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
           <div style="display:flex; align-items:center; gap:8px; font-size:0.76rem; color:#92400e; font-weight:700;">
             ${AI_ICONS.alert}
-            <span>Data input keuangan/debitur telah berubah sejak analisa AI terakhir (${genDate}). Segarkan analisa agar 100% sinkron dengan angka terbaru.</span>
+            <span>${(cached.schemaVersion || 1) < ASCA_AI_SCHEMA_VERSION ? 'Engine ASCA Cognitive AI telah diperbarui (Konteks Eksternal/Makro, Kinerja Interim & Realisme Komersial). Klik Perbarui 1x untuk menyegarkan analisa ini, lalu hasil akan terkunci otomatis.' : `Data input keuangan/debitur telah berubah sejak analisa AI terakhir (${genDate}). Segarkan analisa agar 100% sinkron dengan angka terbaru.`}</span>
           </div>
           <button type="button" class="btn btn-gold btn-sm" onclick="runRealAIUnderwritingAnalysis(true)" style="font-weight:800;">
             ${AI_ICONS.refresh} <span>Perbarui Analisa AI</span>
@@ -1234,7 +1315,10 @@ function renderAIIntelligenceTab(proj, m, uiState = {}) {
             <div style="font-size:0.64rem; text-transform:uppercase; color:#93c5fd; font-weight:700; letter-spacing:0.5px;">AI Underwriting Verdict</div>
             <div style="font-size:0.88rem; font-weight:900; color:#ffffff; margin:4px 0;">${escapeHtmlSafe(ai.ai_verdict || '-')}</div>
             <div style="font-size:0.68rem; color:#cbd5e1;">Keyakinan Model: <strong style="color:#38bdf8;">${ai.ai_confidence_pct || 90}%</strong></div>
-            <div style="margin-top:6px; font-size:0.68rem; color:#cbd5e1;">Saran Coverage AI: <strong style="color:#fbbf24;">${ai.deal_structuring?.recommended_coverage_pct ?? m.recCoveragePct}%</strong></div>
+            <div style="margin-top:6px; font-size:0.68rem; color:#cbd5e1;">
+              Coverage Utama: <strong style="color:#fbbf24;">${ai.deal_structuring?.recommended_coverage_pct ?? m.recCoveragePct}%</strong>
+              &nbsp;|&nbsp; Opsi Bersyarat: <strong style="color:#6ee7b7;">${resolveConditionalCoveragePct(proj, m, ai)}%</strong>
+            </div>
           </div>
         </div>
         ${Array.isArray(ai.key_thesis_bullets) && ai.key_thesis_bullets.length > 0 ? `
@@ -1247,6 +1331,43 @@ function renderAIIntelligenceTab(proj, m, uiState = {}) {
           </div>
         ` : ''}
       </div>
+
+      <!-- EXTERNAL CONTEXT, MACRO & THROUGH-THE-CYCLE TURNAROUND CARD -->
+      ${ai.external_context_assessment ? (() => {
+        const ext = ai.external_context_assessment;
+        const cls = String(ext.distress_classification || '').toUpperCase();
+        const isTemp = cls.includes('EKSTERNAL') || cls.includes('CYCLICAL') || cls.includes('SEHAT');
+        const clsBg = isTemp ? '#dcfce7' : (cls.includes('KOMBINASI') ? '#fef3c7' : '#fee2e2');
+        const clsCol = isTemp ? '#166534' : (cls.includes('KOMBINASI') ? '#92400e' : '#991b1b');
+        const clsBdr = isTemp ? '#86efac' : (cls.includes('KOMBINASI') ? '#fcd34d' : '#fca5a5');
+        return `
+          <div class="card" style="margin-bottom:0.85rem; border-left:4px solid #0284c7; background:linear-gradient(135deg, #f8fafc 0%, #f0f9ff 100%);">
+            <div class="card-header" style="flex-wrap:wrap; gap:0.5rem;">
+              <div class="card-title" style="display:flex; align-items:center; gap:6px; color:#0c4a6e;">
+                ${AI_ICONS.target}
+                <span>Analisa Konteks Eksternal, Makroekonomi &amp; Pemulihan Siklus (Through-the-Cycle)</span>
+              </div>
+              <span style="font-size:0.66rem; font-weight:900; padding:3px 10px; border-radius:99px; background:${clsBg}; color:${clsCol}; border:1px solid ${clsBdr};">
+                ${escapeHtmlSafe(ext.distress_classification || 'THROUGH-THE-CYCLE')}
+              </span>
+            </div>
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(250px, 1fr)); gap:0.65rem; font-size:0.75rem; line-height:1.5;">
+              <div style="background:#ffffff; border:1px solid #bae6fd; border-radius:7px; padding:0.6rem 0.8rem;">
+                <div style="font-weight:800; color:#0369a1; font-size:0.72rem; margin-bottom:3px;">1. Konteks Makro &amp; Faktor Eksternal (${m.yr1}&ndash;${m.yr2})</div>
+                <div style="color:#334155;">${escapeHtmlSafe(ext.macro_period_analysis || '-')}</div>
+              </div>
+              <div style="background:#ffffff; border:1px solid #bbf7d0; border-radius:7px; padding:0.6rem 0.8rem;">
+                <div style="font-weight:800; color:#166534; font-size:0.72rem; margin-bottom:3px;">2. Evaluasi Pemulihan Interim / Post-Audit (Turnaround)</div>
+                <div style="color:#334155;">${escapeHtmlSafe(ext.post_audit_turnaround_view || '-')}</div>
+              </div>
+              <div style="background:#ffffff; border:1px solid #c7d2fe; border-radius:7px; padding:0.6rem 0.8rem;">
+                <div style="font-weight:800; color:#3730a3; font-size:0.72rem; margin-bottom:3px;">3. Kapasitas Bayar Normalisasi (Through-the-Cycle)</div>
+                <div style="color:#334155;">${escapeHtmlSafe(ext.normalized_repayment_capacity || '-')}</div>
+              </div>
+            </div>
+          </div>
+        `;
+      })() : ''}
 
       <!-- FORENSIC AI FINDINGS -->
       <div class="card" style="margin-bottom:0.85rem;">
@@ -1347,7 +1468,7 @@ function renderAIIntelligenceTab(proj, m, uiState = {}) {
         </div>
         <div class="grid-2" style="margin-bottom:0.7rem;">
           <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:7px; padding:0.65rem 0.8rem; font-size:0.75rem;">
-            <div style="font-weight:800; color:#166534; margin-bottom:3px;">Strategi Plafond, Coverage (${ai.deal_structuring?.recommended_coverage_pct ?? m.recCoveragePct}%) &amp; Tranching</div>
+            <div style="font-weight:800; color:#166534; margin-bottom:3px;">Strategi Plafond, Opsi Risk-Sharing Coverage (${resolveConditionalCoveragePct(proj, m, ai)}%) &amp; Tranching</div>
             <div style="color:#1e293b; line-height:1.45;">${escapeHtmlSafe(ai.deal_structuring?.recommended_plafond_strategy || '-')}</div>
           </div>
           <div style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:7px; padding:0.65rem 0.8rem; font-size:0.75rem;">
@@ -1454,7 +1575,7 @@ function renderAIIntelligenceTab(proj, m, uiState = {}) {
         ` : `
           <button type="button" class="btn-ai-glow" onclick="runRealAIUnderwritingAnalysis(false)" ${uiState.loading ? 'disabled' : ''}>
             ${AI_ICONS.sparkle}
-            <span>${ai ? 'Perbarui Analisa AI (Data Berubah)' : 'Jalankan Analisa AI'}</span>
+            <span>${ai ? ((cached.schemaVersion || 1) < ASCA_AI_SCHEMA_VERSION ? 'Upgrade Analisa AI' : 'Perbarui Analisa AI (Data Berubah)') : 'Jalankan Analisa AI'}</span>
           </button>
         `}
         <button type="button" class="btn btn-light" onclick="openAICopilot()" style="font-weight:700; display:inline-flex; align-items:center; gap:6px; padding:0.45rem 0.9rem;">
@@ -1499,7 +1620,7 @@ function renderDashboardAIEnhancements(proj, m) {
   const q = computeForensicQuantSuite(proj, m);
   const fp = computeProjectDataFingerprint(proj);
   const cached = proj.aiAnalysis && proj.aiAnalysis.data ? proj.aiAnalysis : null;
-  const isFresh = cached && cached.fingerprint === fp;
+  const isFresh = isAIAnalysisFresh(cached, fp);
   const ai = cached ? cached.data : null;
 
   pulseSlot.innerHTML = `
@@ -1530,7 +1651,7 @@ function renderDashboardAIEnhancements(proj, m) {
         ` : `
           <button type="button" class="btn-ai-glow btn-sm" onclick="runRealAIUnderwritingAnalysis(false)" ${aiAnalysisInFlight ? 'disabled' : ''}>
             ${AI_ICONS.sparkle}
-            <span>${aiAnalysisInFlight ? 'Menganalisa...' : (ai ? 'Perbarui AI (Data Berubah)' : 'Analisa AI Mendalam')}</span>
+            <span>${aiAnalysisInFlight ? 'Menganalisa...' : (ai ? ((cached.schemaVersion || 1) < ASCA_AI_SCHEMA_VERSION ? 'Upgrade Analisa AI' : 'Perbarui AI (Data Berubah)') : 'Analisa AI Mendalam')}</span>
           </button>
         `}
         <button type="button" class="btn btn-light btn-sm" onclick="switchTab('tab-ai-intel')" style="font-weight:700;">
@@ -1589,7 +1710,7 @@ function renderRekomendasiAIBoxHTML(proj, m) {
   const cached = proj.aiAnalysis && proj.aiAnalysis.data ? proj.aiAnalysis : null;
   const ai = cached ? cached.data : null;
   const fp = computeProjectDataFingerprint(proj);
-  const isFresh = cached && cached.fingerprint === fp;
+  const isFresh = isAIAnalysisFresh(cached, fp);
   if (!ai) {
     return `
       <div style="background:linear-gradient(135deg, #0a2540 0%, #1e3a8a 100%); color:#fff; border-radius:8px; padding:0.75rem 1rem; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.6rem;">
@@ -1624,8 +1745,15 @@ function renderRekomendasiAIBoxHTML(proj, m) {
       </div>
       <div style="font-size:0.76rem; color:#0f172a; font-weight:700; margin-bottom:4px;">${escapeHtmlSafe(ai.executive_headline)}</div>
       <div style="font-size:0.74rem; color:#334155; line-height:1.48; margin-bottom:6px;">${escapeHtmlSafe(ai.executive_summary)}</div>
+      ${ai.external_context_assessment ? `
+        <div style="font-size:0.72rem; color:#0c4a6e; background:#f0f9ff; border:1px solid #bae6fd; border-radius:6px; padding:0.45rem 0.65rem; margin-bottom:6px; line-height:1.45;">
+          <strong>Konteks Eksternal &amp; Pemulihan (${escapeHtmlSafe(ai.external_context_assessment.distress_classification || 'Through-the-Cycle')}):</strong>
+          ${escapeHtmlSafe(ai.external_context_assessment.macro_period_analysis || '')}
+          ${ai.external_context_assessment.post_audit_turnaround_view ? ` <em>${escapeHtmlSafe(ai.external_context_assessment.post_audit_turnaround_view)}</em>` : ''}
+        </div>
+      ` : ''}
       <div style="font-size:0.72rem; color:#1e40af; background:#ffffff; border:1px solid #dbeafe; border-radius:6px; padding:0.45rem 0.65rem;">
-        <strong>Strategi Deal AI:</strong> ${escapeHtmlSafe(ai.deal_structuring?.recommended_plafond_strategy || '-')} &bull; <strong>Pricing:</strong> ${escapeHtmlSafe(ai.deal_structuring?.pricing_commentary || '-')}
+        <strong>Strategi Deal AI (Opsi Bersyarat Coverage ${resolveConditionalCoveragePct(proj, m, ai)}%):</strong> ${escapeHtmlSafe(ai.deal_structuring?.recommended_plafond_strategy || '-')} &bull; <strong>Pricing:</strong> ${escapeHtmlSafe(ai.deal_structuring?.pricing_commentary || '-')}
       </div>
     </div>
   `;
@@ -1667,32 +1795,55 @@ function renderPrintableAIOpinionHTML(proj, m) {
           Opini Sintesis ASCA Cognitive AI &mdash; Verdict: ${escapeHtmlSafe(ai.ai_verdict)}:
         </div>
         <div>${renderSimpleMarkdown(ai.memo_narrative_formal || ai.executive_summary)}</div>
+        ${ai.external_context_assessment ? `
+          <div style="margin-top:5px; padding-top:5px; border-top:1px dashed #cbd5e1; font-size:0.67rem; color:#0c4a6e;">
+            <strong>Analisa Konteks Eksternal &amp; Pemulihan (${escapeHtmlSafe(ai.external_context_assessment.distress_classification || 'Through-the-Cycle')}):</strong>
+            ${escapeHtmlSafe(ai.external_context_assessment.macro_period_analysis || '')}
+            ${ai.external_context_assessment.post_audit_turnaround_view ? ` ${escapeHtmlSafe(ai.external_context_assessment.post_audit_turnaround_view)}` : ''}
+          </div>
+        ` : ''}
       </div>
     ` : ''}
   `;
 }
 
-// Helper: Extract live AI conditional approval covenants (works for both new & cached AI JSON)
+// HARD GUARDRAIL: Opsi Persetujuan Bersyarat TIDAK PERNAH boleh memiliki coverage 0% (wajib risk-sharing realistis 35%-75%)
+function resolveConditionalCoveragePct(proj, m, ai) {
+  const ds = (ai && ai.deal_structuring) ? ai.deal_structuring : {};
+  const condCov = Number(ds.conditional_coverage_pct);
+  if (!isNaN(condCov) && condCov >= 30 && condCov <= 80) return Math.round(condCov);
+  const recCov = Number(ds.recommended_coverage_pct);
+  if (!isNaN(recCov) && recCov >= 30 && recCov <= 80) return Math.round(recCov);
+  const sysCov = Number(m && m.recCoveragePct);
+  if (!isNaN(sysCov) && sysCov >= 35 && sysCov <= 75) return Math.round(sysCov);
+  return (m && m.isLayak) ? 70 : ((m && m.isInitialReject) ? 45 : 55);
+}
+
+// Helper: Extract live AI conditional approval covenants (works for both new & cached AI JSON, never 0% coverage)
 function extractAIConditionalCovenants(proj, m, ai) {
   if (!ai) return [];
   const ds = ai.deal_structuring || {};
-  if (Array.isArray(ds.conditional_approval_covenants) && ds.conditional_approval_covenants.length > 0) {
-    return ds.conditional_approval_covenants.map((c) => ({
-      title: c.title || 'Ketentuan Persetujuan Bersyarat',
-      badge: c.badge || 'Covenant AI',
-      detail: c.detail || ''
-    }));
-  }
-  // Synthesize directly from live AI deal_structuring fields for backward compatibility with cached AI
+  const safeCovPct = resolveConditionalCoveragePct(proj, m, ai);
   const items = [];
-  const covPct = ds.recommended_coverage_pct !== undefined && ds.recommended_coverage_pct !== null
-    ? ds.recommended_coverage_pct
-    : (m.recCoveragePct || 55);
-  if (ds.recommended_plafond_strategy) {
+  if (Array.isArray(ds.conditional_approval_covenants) && ds.conditional_approval_covenants.length > 0) {
+    ds.conditional_approval_covenants.forEach((c) => {
+      let badge = String(c.badge || 'Covenant AI');
+      badge = badge.replace(/\b0\s*%/g, `${safeCovPct}%`);
+      items.push({
+        title: c.title || 'Ketentuan Persetujuan Bersyarat',
+        badge,
+        detail: c.detail || ''
+      });
+    });
+    if (items.length >= 4) return items.slice(0, 7);
+  }
+  // Lengkapi dari field deal_structuring Live AI bila hasil < 4 kartu atau dari cache lama
+  if (items.length === 0 && ds.recommended_plafond_strategy) {
+    const cleanStrat = String(ds.recommended_plafond_strategy).replace(/TOLAK PENGAJUAN AWAL\.?\s*/gi, `Opsi Risk-Sharing Bersyarat (Coverage Maks ${safeCovPct}%, Bank Mitra ${100 - safeCovPct}%): `);
     items.push({
-      title: 'Struktur Plafond, Porsi Coverage & Tranching',
-      badge: `Saran Coverage AI: ${covPct}%`,
-      detail: ds.recommended_plafond_strategy
+      title: 'Struktur Plafond, Porsi Risk-Sharing Coverage & Tranching',
+      badge: `Opsi Coverage Bersyarat: ${safeCovPct}%`,
+      detail: cleanStrat
     });
   }
   if (ds.pricing_commentary) {
@@ -1737,9 +1888,10 @@ function renderAIConditionalApprovalBlockHTML(proj, m) {
   const isLayakStyle = m.isLayak;
   const headerColor = isLayakStyle ? '#166534' : '#0f766e';
   const borderTopColor = isLayakStyle ? '#86efac' : '#93c5fd';
+  const condCovPct = resolveConditionalCoveragePct(proj, m, ai);
   const headerTitle = isLayakStyle
-    ? `Ketentuan Persetujuan Penjaminan Kredit Askrindo (${covenants.length} Rekomendasi Live AI):`
-    : `Opsi Persetujuan Bersyarat Jika Analis / Komite Hendak Menyetujui (${covenants.length} Syarat Wajib Covenants Live AI):`;
+    ? `Ketentuan Persetujuan Penjaminan Kredit Askrindo &mdash; Saran Coverage ${condCovPct}% (${covenants.length} Rekomendasi Live AI):`
+    : `Opsi Persetujuan Bersyarat Jika Analis / Komite Hendak Menyetujui &mdash; Risk-Sharing Coverage ${condCovPct}% (${covenants.length} Covenants Live AI):`;
   const cardBg = isLayakStyle ? '#f0fdf4' : '#f8fafc';
   const cardBorder = isLayakStyle ? '#bbf7d0' : '#dbeafe';
   const badgeColor = isLayakStyle ? '#15803d' : '#0284c7';
@@ -1893,9 +2045,7 @@ function renderPrintableAIConditionalApprovalHTML(proj, m) {
   const covenants = extractAIConditionalCovenants(proj, m, ai);
   if (covenants.length === 0) return null;
 
-  const covPct = ai.deal_structuring?.recommended_coverage_pct !== undefined && ai.deal_structuring?.recommended_coverage_pct !== null
-    ? ai.deal_structuring.recommended_coverage_pct
-    : (m.recCoveragePct || 55);
+  const covPct = resolveConditionalCoveragePct(proj, m, ai);
   const borderCol = m.isLayak ? '#86efac' : (m.isInitialReject ? '#fca5a5' : '#fde68a');
   const titleCol = m.isLayak ? '#166534' : '#0f766e';
   const heading = m.isLayak
@@ -2116,6 +2266,8 @@ ${JSON.stringify(dossier)}
 
 Aturan:
 - Selalu sebutkan angka nyata (Rp, %, hari, rasio) dari data debitur saat berargumen.
+- Perhatikan faktor eksternal & makroekonomi pada tahun laporan keuangan (termasuk dampak COVID-19/PPKM, kurs/komoditas, serta data pemulihan/laba interim terbaru bila tersedia) dan bedakan risiko temporer vs struktural.
+- Jaga REALISME KOMERSIAL: jangan pernah menyarankan coverage 0% pada opsi persetujuan bersyarat (gunakan risk-sharing 35%-75%) dan jangan menyarankan syarat mustahil seperti meminta debitur menyetor modal tunai raksasa padahal debitur sedang mengajukan kredit.
 - Jika diminta simulasi what-if, hitung angka proyeksinya secara matematis dan tampilkan perbandingan Sebelum vs Sesudah.
 - Jika diminta draft surat/email/argumen komite, tulis dalam format korporat formal PT Askrindo yang siap pakai.`;
 

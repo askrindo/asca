@@ -1363,6 +1363,134 @@
           </div>
           </div>
         </div>
+
+        <!-- FULL-WIDTH CARD E: KONTEKS FAKTOR EKSTERNAL / MAKRO & KINERJA INTERIM (POST-AUDIT) -->
+        <div class="card" style="margin-top:0.85rem; border-left:4px solid #0284c7;" id="cardInputSecE">
+          <div class="card-header card-header-collapsible" onclick="handleCardHeaderToggle('secE', event)" title="Klik untuk Sembunyikan / Tampilkan Bagian E" style="flex-wrap:wrap; gap:0.5rem; justify-content:space-between; align-items:center;">
+            <div style="flex:1; min-width:280px;">
+              <div class="card-title" style="display:flex; align-items:center; gap:0.45rem; flex-wrap:wrap;">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#0284c7" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+                <span>E. Konteks Faktor Eksternal (Makro / Force Majeure) &amp; Kinerja Interim Terbaru</span>
+                <span class="badge" style="background:#e0f2fe; color:#0369a1; border:1px solid #bae6fd; font-size:0.65rem; padding:2px 7px;">
+                  Through-the-Cycle AI Context
+                </span>
+              </div>
+              <div style="font-size:0.72rem; color:var(--text-muted); margin-top:2px;">
+                Catat gangguan eksternal pada tahun laporan keuangan (mis. <strong>COVID-19 / Lockdown PPKM</strong>, lonjakan kurs/komoditas) serta <strong>perkembangan pemulihan / laba interim terbaru (mis. FY 2024/YTD)</strong> agar ASCA Cognitive AI memisahkan risiko temporer vs struktural secara akurat.
+              </div>
+            </div>
+            <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+              <div id="externalContextSummaryBadge" style="font-size:0.7rem; font-weight:700; padding:3px 10px; border-radius:999px; background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe;">
+                Auto-Deteksi Makro Aktif
+              </div>
+              <button type="button" class="btn-card-toggle" id="btnToggleSecE" onclick="event.stopPropagation(); toggleInputSection('secE');" aria-label="Toggle Bagian E" title="Sembunyikan / Tampilkan">
+                <span class="toggle-label" id="lblToggleSecE">Sembunyikan</span>
+                <svg class="toggle-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="card-body-collapsible" id="bodyInputSecE">
+            <div id="autoMacroContextHint" style="background:#f0f9ff; border:1px solid #bae6fd; border-radius:7px; padding:0.55rem 0.8rem; margin-bottom:0.85rem; font-size:0.73rem; color:#0c4a6e; line-height:1.45;">
+              <strong>Deteksi Konteks Makro Otomatis:</strong> Sistem otomatis membaca periode laporan keuangan &amp; sektor usaha untuk mengenali dinamika eksternal (termasuk era pandemi COVID-19/PPKM dan guncangan makro 2020-2023).
+            </div>
+
+            <div class="grid-2" style="gap:1rem;">
+              <!-- SUB-CARD 1: FAKTOR EKSTERNAL / KEJADIAN LUAR BIASA -->
+              <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:0.85rem;">
+                <div style="font-weight:800; font-size:0.82rem; color:#0a2540; margin-bottom:0.55rem; padding-bottom:0.35rem; border-bottom:1.5px solid #0284c7;">
+                  1. Faktor Eksternal / Kejadian Luar Biasa pada Periode Lapkeu
+                </div>
+                <div style="font-size:0.7rem; color:#64748b; margin-bottom:0.5rem;">
+                  Centang faktor eksternal yang memengaruhi kinerja historis debitur:
+                </div>
+                <div style="display:grid; grid-template-columns:1fr; gap:0.38rem; margin-bottom:0.7rem;">
+                  <label style="display:flex; align-items:flex-start; gap:7px; font-size:0.74rem; color:#1e293b; cursor:pointer; background:#ffffff; border:1px solid #e2e8f0; padding:5px 8px; border-radius:6px;">
+                    <input type="checkbox" id="chk_ext_covid_lockdown" value="covid_lockdown" onchange="syncInputsToModel()" style="margin-top:2px;" />
+                    <span><strong>Pandemi COVID-19 / Kebijakan Lockdown &amp; PPKM</strong> (pembatasan operasional, distribusi &amp; permintaan)</span>
+                  </label>
+                  <label style="display:flex; align-items:flex-start; gap:7px; font-size:0.74rem; color:#1e293b; cursor:pointer; background:#ffffff; border:1px solid #e2e8f0; padding:5px 8px; border-radius:6px;">
+                    <input type="checkbox" id="chk_ext_supply_chain" value="supply_chain" onchange="syncInputsToModel()" style="margin-top:2px;" />
+                    <span><strong>Gangguan Rantai Pasok / Logistik Global</strong> (kelangkaan kontainer, keterlambatan bahan baku/impor)</span>
+                  </label>
+                  <label style="display:flex; align-items:flex-start; gap:7px; font-size:0.74rem; color:#1e293b; cursor:pointer; background:#ffffff; border:1px solid #e2e8f0; padding:5px 8px; border-radius:6px;">
+                    <input type="checkbox" id="chk_ext_fx_commodity" value="fx_commodity" onchange="syncInputsToModel()" style="margin-top:2px;" />
+                    <span><strong>Fluktuasi Kurs USD/IDR &amp; Lonjakan Harga Komoditas</strong> (tekanan HPP temporer akibat makro global)</span>
+                  </label>
+                  <label style="display:flex; align-items:flex-start; gap:7px; font-size:0.74rem; color:#1e293b; cursor:pointer; background:#ffffff; border:1px solid #e2e8f0; padding:5px 8px; border-radius:6px;">
+                    <input type="checkbox" id="chk_ext_capex_expansion" value="capex_expansion" onchange="syncInputsToModel()" style="margin-top:2px;" />
+                    <span><strong>Investasi Capex / Ekspansi Usaha Awal</strong> (beban penyusutan/awal operasi sebelum pendapatan penuh)</span>
+                  </label>
+                  <label style="display:flex; align-items:flex-start; gap:7px; font-size:0.74rem; color:#1e293b; cursor:pointer; background:#ffffff; border:1px solid #e2e8f0; padding:5px 8px; border-radius:6px;">
+                    <input type="checkbox" id="chk_ext_regulation_policy" value="regulation_policy" onchange="syncInputsToModel()" style="margin-top:2px;" />
+                    <span><strong>Perubahan Regulasi / Pembatasan Ekspor-Impor / Kebijakan Pemerintah</strong></span>
+                  </label>
+                  <label style="display:flex; align-items:flex-start; gap:7px; font-size:0.74rem; color:#1e293b; cursor:pointer; background:#ffffff; border:1px solid #e2e8f0; padding:5px 8px; border-radius:6px;">
+                    <input type="checkbox" id="chk_ext_force_majeure" value="force_majeure" onchange="syncInputsToModel()" style="margin-top:2px;" />
+                    <span><strong>Force Majeure / Bencana / Penundaan Termin Proyek Pemerintah</strong></span>
+                  </label>
+                </div>
+
+                <div class="form-group full" style="margin-bottom:0;">
+                  <label>Penjelasan Faktor Eksternal &amp; Klarifikasi Manajemen (Opsional)</label>
+                  <textarea id="inp_externalFactorsNote" class="form-control" style="min-height:68px;" placeholder="Contoh: Kerugian pada periode tersebut dipicu kebijakan lockdown COVID-19 yang membatasi distribusi &amp; jam operasional toko/pabrik, bukan kegagalan model bisnis inti..." oninput="syncInputsToModel()"></textarea>
+                </div>
+              </div>
+
+              <!-- SUB-CARD 2: PERKEMBANGAN KINERJA INTERIM / PEMULIHAN (POST-AUDIT TURNAROUND) -->
+              <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:0.85rem;">
+                <div style="font-weight:800; font-size:0.82rem; color:#166534; margin-bottom:0.55rem; padding-bottom:0.35rem; border-bottom:1.5px solid #16a34a;">
+                  2. Perkembangan Kinerja Interim / Pemulihan Terbaru (Post-Audit)
+                </div>
+                <div style="font-size:0.7rem; color:#64748b; margin-bottom:0.55rem;">
+                  Jika terdapat perkembangan terbaru pasca tahun laporan keuangan audited (mis. <strong>FY 2024 / YTD sudah kembali laba positif</strong>), masukkan di sini agar AI mengevaluasi prospek pemulihan secara objektif:
+                </div>
+
+                <div class="form-grid">
+                  <div class="form-group">
+                    <label>Periode Kinerja Terbaru / Interim</label>
+                    <input type="text" id="inp_interimPeriod" list="list_interim_periods" class="form-control" placeholder="Mis. FY 2024 (In-House / Audited)..." oninput="syncInputsToModel()" />
+                    <datalist id="list_interim_periods">
+                      <option value="FY 2024 (Audited)">
+                      <option value="FY 2024 (In-House / Manajemen)">
+                      <option value="YTD Q3 2024 (In-House)">
+                      <option value="FY 2025 (Audited)">
+                      <option value="FY 2025 (In-House / Manajemen)">
+                      <option value="YTD Q2 2025 (In-House)">
+                      <option value="YTD Q4 2025 (In-House)">
+                    </datalist>
+                  </div>
+
+                  <div class="form-group">
+                    <label>Status Tren Pemulihan Terbaru</label>
+                    <select id="inp_interimStatus" class="form-control" onchange="syncInputsToModel()">
+                      <option value="none">-- Belum Ada Data Interim --</option>
+                      <option value="turnaround_profit">Pulih &amp; Sudah Laba Positif (Turnaround)</option>
+                      <option value="improving_bep">Membaik Signifikan / Mendekati BEP</option>
+                      <option value="stable_positive">Stabil Positif &amp; Bertumbuh</option>
+                      <option value="still_distressed">Masih Merugi / Belum Pulih</option>
+                    </select>
+                  </div>
+
+                  <div class="form-group">
+                    <label>Omzet / Pendapatan Terbaru <span class="unit-hint">(Rp - Opsional)</span></label>
+                    <input type="text" inputmode="numeric" id="inp_interimRev" class="form-control fmt-dots" placeholder="Kosongkan jika belum tersedia..." oninput="handleDotInput(this); syncInputsToModel()" onblur="handleDotBlur(this); syncInputsToModel()" />
+                  </div>
+
+                  <div class="form-group">
+                    <label>Laba / (Rugi) Bersih Terbaru <span class="unit-hint">(Rp - Opsional)</span></label>
+                    <input type="text" inputmode="numeric" id="inp_interimEat" class="form-control fmt-dots" placeholder="Mis. 12.500.000.000 (positif)..." oninput="handleDotInput(this); syncInputsToModel()" onblur="handleDotBlur(this); syncInputsToModel()" />
+                  </div>
+
+                  <div class="form-group full" style="margin-bottom:0;">
+                    <label>Catatan Bukti Pemulihan / Kontrak &amp; Arus Kas Terbaru</label>
+                    <textarea id="inp_interimNotes" class="form-control" style="min-height:76px;" placeholder="Contoh: Di tahun 2024 pasca-lockdown berakhir, permintaan pulih penuh dan perusahaan sudah membukukan laba bersih positif; arus kas rekening koran 6 bulan terakhir lancar dan kontrak buyer utama aktif..." oninput="syncInputsToModel()"></textarea>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
       </section>
 
       <!-- ========================================================= -->
@@ -2984,7 +3112,7 @@
     </form>
   </aside>
 
-  <script charset="UTF-8" src="app.js?v=1794750000"></script>
-  <script charset="UTF-8" src="ai-engine.js?v=1794750000"></script>
+  <script charset="UTF-8" src="app.js?v=1794800000"></script>
+  <script charset="UTF-8" src="ai-engine.js?v=1794800000"></script>
 </body>
 </html>

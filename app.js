@@ -2965,11 +2965,11 @@ const ASKRINDO_5C_CATALOG = [
       { key: 'C', text: 'kondisi keuangan melemah', score: 30 }
     ],
     evalAuto: (proj, m, f23, ctx) => {
-      const netInc = (f23.eat || f23.netInc || 0);
+      const netInc = (typeof ctx.eat === 'number') ? ctx.eat : ((m && typeof m.eat23 === 'number') ? m.eat23 : (f23.re || 0));
       const nwc = ctx.nwcVal;
-      if (netInc > 0 && nwc > 0 && (!m || !m.isNWCDeficit)) return { key: 'A', score: 100, reason: 'Laba operasional positif & NWC memadai' };
-      if (netInc >= 0) return { key: 'B', score: 60, reason: 'Kondisi keuangan stabil (impas/margin tipis)' };
-      return { key: 'C', score: 30, reason: 'Rugi operasional atau defisit modal kerja' };
+      if (netInc > 0 && nwc > 0 && (!m || !m.isNWCDeficit)) return { key: 'A', score: 100, reason: 'Laba bersih positif & NWC memadai' };
+      if (netInc >= 0 && nwc >= 0) return { key: 'B', score: 60, reason: 'Kondisi keuangan stabil (impas/margin tipis)' };
+      return { key: 'C', score: 30, reason: 'Rugi operasional/bersih atau defisit modal kerja' };
     }
   },
   {
@@ -2986,9 +2986,10 @@ const ASKRINDO_5C_CATALOG = [
     ],
     evalAuto: (proj, m, f23, ctx) => {
       const dscrVal = (typeof ctx.annualDSCR === 'number' && !isNaN(ctx.annualDSCR)) ? ctx.annualDSCR : 1.2;
-      if (dscrVal >= 1.0 && (f23.eat || f23.netInc || 0) >= 0) return { key: 'A', score: 100, reason: `DSCR ${dscrVal.toFixed(2)}x (>=1.0x)` };
-      if (ctx.f23Ebit > ctx.f23Int) return { key: 'A', score: 100, reason: 'EBIT menutup beban bunga' };
-      return { key: 'B', score: 0, reason: `DSCR ${dscrVal.toFixed(2)}x (<1.0x / defisit)` };
+      const netInc = (typeof ctx.eat === 'number') ? ctx.eat : ((m && typeof m.eat23 === 'number') ? m.eat23 : (f23.re || 0));
+      if (dscrVal >= 1.0 && netInc >= 0) return { key: 'A', score: 100, reason: `Profit positif & DSCR ${dscrVal.toFixed(2)}x (>=1.0x)` };
+      if (ctx.f23Ebit > ctx.f23Int && netInc >= 0) return { key: 'A', score: 100, reason: 'EBIT positif menutup beban bunga' };
+      return { key: 'B', score: 0, reason: netInc < 0 ? `Perusahaan masih membukukan rugi bersih (${fmtRp(netInc, true)})` : `DSCR ${dscrVal.toFixed(2)}x (<1.0x / defisit)` };
     }
   },
 
@@ -3166,7 +3167,19 @@ const ASKRINDO_5C_CATALOG = [
       { key: 'E', text: 'Segmen yang menjadi sasaran tidak sesuai dengan produk yang dijual', score: 20 }
     ],
     evalAuto: (proj, m, f23, ctx) => {
-      return { key: 'A', score: 100, reason: 'Segmen pasar sangat sesuai dengan produk yang dijual' };
+      if (proj.marketFit === 'B') return { key: 'B', score: 80, reason: 'Segmen pasar sesuai dengan produk yang dijual' };
+      if (proj.marketFit === 'C') return { key: 'C', score: 60, reason: 'Segmen pasar cukup sesuai dengan produk yang dijual' };
+      if (proj.marketFit === 'D') return { key: 'D', score: 40, reason: 'Segmen pasar kurang sesuai' };
+      if (proj.marketFit === 'E') return { key: 'E', score: 20, reason: 'Segmen pasar tidak sesuai' };
+      if (m && m.hasFinancials) {
+        const revG = typeof ctx.revGrowth === 'number' ? ctx.revGrowth : 0;
+        const gMargin = typeof ctx.gpm === 'number' ? ctx.gpm : 0;
+        if (revG >= 5 && gMargin >= 10) return { key: 'A', score: 100, reason: `Daya serap segmen pasar kuat (Omzet +${revG.toFixed(1)}%, GPM ${gMargin.toFixed(1)}%)` };
+        if (revG >= 0 && gMargin >= 3) return { key: 'B', score: 80, reason: `Segmen pasar sesuai (Omzet ${revG >= 0 ? '+' : ''}${revG.toFixed(1)}%, GPM ${gMargin.toFixed(1)}%)` };
+        if (gMargin >= 0) return { key: 'C', score: 60, reason: `Segmen pasar tertekan margin tipis (GPM ${gMargin.toFixed(1)}%)` };
+        return { key: 'D', score: 40, reason: `Daya serap harga pasar lemah (Gross Loss ${gMargin.toFixed(1)}%)` };
+      }
+      return { key: 'C', score: 60, reason: 'Kesesuaian segmen pasar cukup (menunggu data penjualan)' };
     }
   },
   {
@@ -3290,10 +3303,14 @@ const ASKRINDO_5C_CATALOG = [
       { key: 'D', text: 'Tidak tersedia Laporan Appraisal', score: 25 }
     ],
     evalAuto: (proj, m, f23, ctx) => {
+      if (proj.collateralAppraisalStatus === 'A') return { key: 'A', score: 100, reason: 'Tersedia Laporan Appraisal KJPP wajar' };
       if (proj.collateralAppraisalStatus === 'B') return { key: 'B', score: 75, reason: 'Appraisal terdapat adjustment nilai pasar' };
       if (proj.collateralAppraisalStatus === 'C') return { key: 'C', score: 50, reason: 'Appraisal kadaluarsa (>6 bulan)' };
       if (proj.collateralAppraisalStatus === 'D') return { key: 'D', score: 25, reason: 'Tidak tersedia appraisal KJPP' };
-      return { key: 'A', score: 100, reason: 'Tersedia Laporan Appraisal KJPP wajar / Agunan lancar' };
+      if (ctx.fa <= 0 && ctx.inv > 0) return { key: 'A', score: 100, reason: 'Agunan pokok non-fixed asset (persediaan/piutang lancar)' };
+      if (proj.collateralAdditionalVal > 0 && proj.collateralAdditionalLiquidationVal > 0) return { key: 'A', score: 100, reason: 'Tersedia taksasi nilai pasar & likuidasi agunan tambahan' };
+      if (ctx.fa > 0 && ctx.faRatio >= 50) return { key: 'B', score: 75, reason: 'Mengacu nilai buku neraca Aset Tetap (belum verifikasi appraisal KJPP)' };
+      return { key: 'D', score: 25, reason: 'Belum tersedia laporan appraisal KJPP / nilai aset tetap minim' };
     }
   },
   {
@@ -3326,7 +3343,13 @@ const ASKRINDO_5C_CATALOG = [
       { key: 'B', text: 'Tidak', score: 0 }
     ],
     evalAuto: (proj, m, f23, ctx) => {
-      return { key: 'A', score: 100, reason: 'Pengikatan notariil sempurna sesuai ketentuan' };
+      if (proj.collateralNotarialStatus === 'no' || proj.collateralNotarialStatus === 'unverified') {
+        return { key: 'B', score: 0, reason: 'Pengikatan notariil agunan belum terpenuhi / belum diverifikasi' };
+      }
+      if (proj.collateralNotarialStatus === 'yes' || ctx.faRatio >= 50 || ctx.invRatio >= 50) {
+        return { key: 'A', score: 100, reason: 'Pengikatan notariil / fidusia agunan memenuhi ketentuan' };
+      }
+      return { key: 'B', score: 0, reason: 'Rasio agunan belum memadai (<50%) untuk pengikatan notariil' };
     }
   },
   {
@@ -3482,6 +3505,9 @@ function compute5CAnalysis(proj, f23 = {}, m = null) {
     isImport,
     f23Ebit,
     f23Int,
+    eat,
+    gpm,
+    revGrowth: (m && typeof m.revGrowth === 'number') ? m.revGrowth : 0,
     annualDSCR
   };
 
@@ -3708,13 +3734,16 @@ function computeCashFlowProjection(proj, overrides = {}) {
   const projectedAnnualSales = baseRev * (1 + salesGrowth / 100);
 
   // Dalam skema SCF AP, persediaan dibeli dengan bantuan pembiayaan Bank & konversi stok gudang (f23.inv)
-  // menjadi penjualan tunai/piutang tertagih. Beban OPEX mengeluarkan komponen penyusutan non-kas aset tetap (f23.fa)
-  // dan memperhitungkan pelepasan kas dari konversi persediaan (inventory-to-cash conversion).
+  // menjadi penjualan tunai/piutang tertagih. Beban OPEX mengeluarkan estimasi penyusutan non-kas (~5% p.a. aset tetap)
+  // tanpa memotong batas artifisial agar marjin dan beban operasional proyeksi tetap sesuai realitas laporan keuangan.
   const scfAnnualVolume = repaymentType === 'semi_annual' ? (requestedPlafond * 2) : requestedPlafond;
   const effectiveCycleScale = Math.min(1.0, (scfAnnualVolume * 2.5) / Math.max(1, projectedAnnualSales));
-  const projectedAnnualCOGS = projectedAnnualSales * (1 - (targetGPM * effectiveCycleScale) / 100);
-  const rawCashOpex = Math.max(0, (f23.opex || (baseRev * 0.05)) - ((f23.fa || 0) * 0.24));
-  const projectedAnnualOpex = Math.min(rawCashOpex || (projectedAnnualSales * 0.025), projectedAnnualSales * 0.022 * effectiveCycleScale);
+  const projectedAnnualCOGS = projectedAnnualSales * (1 - (targetGPM / 100));
+  const estAnnualDepr = (f23.fa || 0) * 0.05;
+  const baseCashOpex = f23.opex !== undefined
+    ? Math.max(0, (f23.opex || 0) - estAnnualDepr)
+    : (baseRev * 0.05);
+  const projectedAnnualOpex = baseCashOpex * (1 + Math.max(0, salesGrowth * 0.5) / 100);
 
   const monthlySales = projectedAnnualSales / 12;
   const monthlyCOGS = projectedAnnualCOGS / 12;
@@ -3725,13 +3754,15 @@ function computeCashFlowProjection(proj, overrides = {}) {
   const monthlyData = [];
 
   // Efek konversi perputaran modal kerja (persediaan & piutang menjadi kas)
-  const wcConversionAnnual = ((histDOR - dorDays) / 365) * (projectedAnnualSales * effectiveCycleScale);
+  const wcConversionAnnual = ((histDOR - dorDays) / 365) * projectedAnnualSales;
   const monthlyWCConversion = wcConversionAnnual / 12;
 
   let totalInflow = 0;
   let totalOutflow = 0;
   let totalNOCF = 0;
   let totalSCFDrawdown = 0;
+  let totalInterest = 0;
+  let totalPrincipal = 0;
   let totalDebtService = 0;
   let minEndingCash = Infinity;
 
@@ -3754,16 +3785,16 @@ function computeCashFlowProjection(proj, overrides = {}) {
       cashInflow = monthlySales - (monthlySales * (1 - collectionLag) * effectiveCycleScale) + monthlyWCConversion;
     }
 
-    // 3. Pengeluaran kas operasional: Pembelian Persediaan/HPP, OPEX, Pajak
+    // 3. Pengeluaran kas operasional: Pembelian Persediaan/HPP, OPEX, Pajak (setelah memperhitungkan beban bunga)
     const cogsPayment = monthlyCOGS;
     const opexPayment = monthlyOpex;
-    const monthlyOperatingIncome = monthlySales - monthlyCOGS - monthlyOpex;
-    const taxPayment = Math.max(0, monthlyOperatingIncome * 0.22);
+    const monthlyInterest = (requestedPlafond * (interestRate / 100)) / 12;
+    const monthlyEBT = monthlySales - monthlyCOGS - monthlyOpex - monthlyInterest;
+    const taxPayment = Math.max(0, monthlyEBT * 0.22);
     const operatingOutflow = cogsPayment + opexPayment + taxPayment;
     const nocf = cashInflow - operatingOutflow;
 
     // 4. Pelunasan Kewajiban SCF AP dari Kas Hasil Akhir Penjualan Persediaan: Bunga + Pokok
-    const monthlyInterest = (requestedPlafond * (interestRate / 100)) / 12;
     let principalRepayment = 0;
     if (repaymentType === 'semi_annual') {
       if (month === 6) principalRepayment = requestedPlafond * 0.5;
@@ -3806,6 +3837,8 @@ function computeCashFlowProjection(proj, overrides = {}) {
     totalOutflow += operatingOutflow;
     totalNOCF += nocf;
     totalSCFDrawdown += scfDrawdown;
+    totalInterest += monthlyInterest;
+    totalPrincipal += principalRepayment;
     totalDebtService += debtService;
     if (endingCash < minEndingCash) {
       minEndingCash = endingCash;
@@ -3813,10 +3846,14 @@ function computeCashFlowProjection(proj, overrides = {}) {
   }
 
   const cads = initialCash + totalSCFDrawdown + totalNOCF;
-  const annualDSCR = totalDebtService > 0 ? (cads / totalDebtService) : 0;
+  const rawAnnualDSCR = totalDebtService > 0 ? Math.max(0, cads / totalDebtService) : 0;
+  // Guardrail: jika arus kas operasi (NOCF) gagal menutup beban bunga tahunan, DSCR tidak boleh terdistorsi naik oleh kas awal/pencairan utang
+  const annualDSCR = (totalNOCF < totalInterest)
+    ? Math.min(rawAnnualDSCR, totalInterest > 0 ? Math.max(0, totalNOCF / totalInterest) : 0)
+    : rawAnnualDSCR;
   const fcf = totalSCFDrawdown + totalNOCF - totalDebtService;
   const lowestCash = minEndingCash;
-  const isHealthy = annualDSCR >= 1.20 && lowestCash > 0;
+  const isHealthy = annualDSCR >= 1.20 && lowestCash >= 0 && totalNOCF > totalInterest;
 
   return {
     salesGrowth,
@@ -3832,6 +3869,8 @@ function computeCashFlowProjection(proj, overrides = {}) {
     totalOutflow,
     totalNOCF,
     totalSCFDrawdown,
+    totalInterest,
+    totalPrincipal,
     totalDebtService,
     cads,
     annualDSCR,
@@ -3921,7 +3960,7 @@ function computeDCCSWCM(proj) {
       stressOpexGrowth: 0, isFreezeCollection: false,
       stressedDailyBurn: 0, stressedLiquidFunds: 0, stressedRunwayDays: 0, stressedRunwayMonths: 0,
       cashLockedInExcessDOI: 0, targetSafeDOI: 0, cashReleasedAtSafeDOI: 0, minRequiredGPM: 0, recommendedTrancheSize: 0,
-      stDebtGrowth: 0, revGrowth: 0, dscr23: 0, ebitdaProxy23: 0,
+      stDebtGrowth: 0, revGrowth: 0, dscr23: 0, icr23: 0, ebitdaProxy23: 0, ratAnalysis: null,
       sustainableLimitBaseline: 0, recommendedMitigatedLimit: 0,
       scoreComponents: [], scorePillars: [], totalRawScore: 0, totalLostPoints: 0,
       hasKnockOutCap: false,
@@ -4037,14 +4076,22 @@ function computeDCCSWCM(proj) {
   const targetSafeDOI = Math.max(30, Math.min(120, Math.round(scfTenor - dor23_365 - 10)));
   const cashReleasedAtSafeDOI = Math.max(0, (doi23_365 - targetSafeDOI) * dailyCOGS23);
 
-  const estAnnualInterest = (f23.stDebt + proj.requestedPlafond) * (proj.interestRate / 100);
+  const reportedInt23 = f23.intExp || f23.finCost || 0;
+  const existingIntEst23 = reportedInt23 > 0 ? reportedInt23 : ((f23.stDebt || 0) * ((proj.interestRate || 9.5) / 100));
+  const newFacilityInt = proj.requestedPlafond * ((proj.interestRate || 9.5) / 100);
+  const estAnnualInterest = existingIntEst23 + newFacilityInt;
   const minRequiredGPM = f23.rev > 0 ? Math.max(8.0, Math.min(18.0, ((f23.opex * 0.65 + estAnnualInterest) / f23.rev) * 100)) : 10.0;
 
-  const annualDebtService = proj.requestedPlafond * (1 + (proj.interestRate / 100));
-  const ebitdaProxy23 = ebt23 + (f23.fa * 0.05);
-  const dscr23 = annualDebtService > 0 ? ebitdaProxy23 / (proj.requestedPlafond * (proj.interestRate / 100) + proj.requestedPlafond * 0.25) : 0;
+  // EBITDA = EBIT + Estimasi Penyusutan (~5% Aset Tetap), tanpa double-counting bunga dari EBT
+  const annualDebtService = estAnnualInterest + (proj.requestedPlafond * 0.25);
+  const ebitdaProxy23 = ebit23 + ((f23.fa || 0) * 0.05);
+  const dscr23 = annualDebtService > 0 ? ebitdaProxy23 / annualDebtService : 0;
+  const icr23 = estAnnualInterest > 0 ? ebit23 / estAnnualInterest : (ebit23 >= 0 ? 5.0 : 0);
 
-  const stDebtGrowth = f22.stDebt > 0 ? ((f23.stDebt - f22.stDebt) / f22.stDebt) * 100 : 0;
+  const hasY1FinData = Boolean((f22.rev || 0) > 0 || (f22.cogs || 0) > 0 || (f22.cash || 0) > 0 || (f22.capital || 0) > 0 || (f22.stDebt || 0) > 0);
+  const stDebtGrowth = f22.stDebt > 0
+    ? ((f23.stDebt - f22.stDebt) / f22.stDebt) * 100
+    : (hasY1FinData && (f23.stDebt || 0) > 0 ? 100 : 0);
   const revGrowth = f22.rev > 0 ? ((f23.rev - f22.rev) / f22.rev) * 100 : 0;
 
   // ==========================================================================
@@ -4172,7 +4219,7 @@ function computeDCCSWCM(proj) {
     hasFinancials,
     gpm23,
     cashGapAtSCFMaturity_Actual,
-    icr23: f23.finCost > 0 ? (f23.rev - f23.cogs - f23.opex) / f23.finCost : 1,
+    icr23,
     pureCashRunwayDays,
     eq23,
     tl23,
@@ -4301,10 +4348,14 @@ function computeDCCSWCM(proj) {
     reason: r4A
   });
 
-  const stressInterestEst = (f23.stDebt + proj.requestedPlafond * (1 + (proj.usdAmount > 0 ? 0.1 : 0))) * (proj.interestRate / 100);
-  const stressCFEst = Math.max(0, (gp23 * 0.8) - f23.opex + (f23.fa * 0.04));
+  const stressBaseInt = reportedInt23 > 0 ? reportedInt23 : ((f23.stDebt || 0) * ((proj.interestRate || 9.5) / 100));
+  const stressInterestEst = stressBaseInt + (proj.requestedPlafond * (1 + (proj.usdAmount > 0 ? 0.1 : 0)) * ((proj.interestRate || 9.5) / 100));
+  const stressCFEst = Math.max(0, (gp23 * 0.8) - f23.opex + ((f23.fa || 0) * 0.05));
   const stressDebtService = proj.requestedPlafond * 0.5 + stressInterestEst;
-  const stressDSCR = stressDebtService > 0 ? (stressCFEst + Math.max(0, (pureCashRunwayDays > 30 ? 500000000 : 0))) / stressDebtService : 0;
+  const stressExcessCashBuffer = pureCashRunwayDays > 30
+    ? Math.min(stressDebtService * 0.35, Math.max(0, (f23.cash || 0) - (dailyGrossCashBurn * 30)) * 0.5)
+    : 0;
+  const stressDSCR = stressDebtService > 0 ? Math.round(((stressCFEst + stressExcessCashBuffer) / stressDebtService) * 100) / 100 : 0;
 
   let s4B = 0;
   let r4B = '';
@@ -4316,7 +4367,7 @@ function computeDCCSWCM(proj) {
     r4B = `Kapasitas bayar marjinal saat stress (DSCR Tertekan ${fmtNum(stressDSCR, 2)}x).`;
   } else {
     s4B = 0.5;
-    r4B = `Defisit pembayaran kewajiban saat stress (DSCR Tertekan ${fmtNum(stressDSCR, 2)}x < 1,0x); butuh relaksasi skema.`;
+    r4B = `Defisit pembayaran kewajiban saat stress (DSCR Tertekan ${fmtNum(stressDSCR, 2)}x < 0,80x); butuh relaksasi skema.`;
   }
   scoreComponents.push({
     pillarId: 'P4',
@@ -4525,6 +4576,16 @@ function computeDCCSWCM(proj) {
     stage1Summary = `Karakter dan kapasitas debitur berada pada zona ${gradeMeta.name} (Rating ${gradeMeta.grade}) sehingga penjaminan direkomendasikan dengan syarat pembatasan coverage dan mitigasi ring-fenced.`;
   }
 
+  const ratAnalysis = (typeof computeFinancialRatiosAnalysis === 'function')
+    ? computeFinancialRatiosAnalysis(proj, f23, {
+        cl23, ca23, tl23, eq23, ta23, eat23,
+        rev23: f23.rev || 0,
+        der23, dar23, roa23, roe23, npm23,
+        currentRatio23, quickRatio23, cashRatio23,
+        isNoDebt23
+      })
+    : null;
+
   return {
     hasFinancials: true,
     isLayak,
@@ -4553,7 +4614,7 @@ function computeDCCSWCM(proj) {
     stressOpexGrowth, isFreezeCollection,
     stressedDailyBurn, stressedLiquidFunds, stressedRunwayDays, stressedRunwayMonths,
     cashLockedInExcessDOI, targetSafeDOI, cashReleasedAtSafeDOI, minRequiredGPM, recommendedTrancheSize,
-    stDebtGrowth, revGrowth, dscr23, ebitdaProxy23,
+    stDebtGrowth, revGrowth, dscr23, icr23, ebitdaProxy23, ratAnalysis,
     sustainableLimitBaseline, recommendedMitigatedLimit,
     scoreComponents, scorePillars, totalRawScore, totalLostPoints,
     hasKnockOutCap, gradeMeta,
@@ -4689,6 +4750,13 @@ function buildDynamicCaseInsights(proj, m) {
       severity: 'HIGH',
       title: `Kontraksi Pendapatan Usaha ${fmtPct(m.revGrowth, 1)} YoY (${m.yr1} ke ${m.yr2})`,
       detail: `Penjualan turun dari <strong>${fmtRp(proj.fin22.rev, true)}</strong> menjadi <strong>${fmtRp(proj.fin23.rev, true)}</strong>. Wajib dilakukan klarifikasi penyebab penurunan permintaan pasar atau hilangnya pembeli utama.`
+    });
+  }
+  if (m.ratAnalysis && m.ratAnalysis.failRacCount >= 4) {
+    criticalPointsFin.push({
+      severity: m.ratAnalysis.failRacCount >= 6 ? 'CRITICAL' : 'HIGH',
+      title: `Kepatuhan Rasio RAC Keuangan Lemah (${m.ratAnalysis.failRacCount} dari ${m.ratAnalysis.evaluatedRatios.length} Rasio Gagal RAC; Skor Rasio ${m.ratAnalysis.totalScore}/100)`,
+      detail: `Sejumlah indikator utama pada Tab Rasio Keuangan (seperti Likuiditas Cepat, Solvabilitas DAR/DER, atau Profitabilitas ROA/ROE/NPM) berada di bawah ambang standar RAC Askrindo. Diperlukan mitigasi struktur jaminan dan pembatasan coverage.`
     });
   }
   if (criticalPointsFin.length === 0) {
@@ -6343,8 +6411,10 @@ function evaluateScenarioParams(proj, m, params) {
   const fxExtraLiability = (proj.usdAmount > 0 ? proj.requestedPlafond : 0) * (params.fxShock / 100);
   const invWriteOff = proj.fin23.inv * (params.invHaircut / 100);
 
-  const simEBITDA = simGP - simOPEX + (proj.fin23.fa * 0.04);
-  const simInterest = (proj.fin23.stDebt + proj.requestedPlafond + fxExtraLiability) * (proj.interestRate / 100);
+  const reportedInt23 = proj.fin23.intExp || proj.fin23.finCost || 0;
+  const existingIntEst = reportedInt23 > 0 ? reportedInt23 : ((proj.fin23.stDebt || 0) * ((proj.interestRate || 9.5) / 100));
+  const simEBITDA = simGP - simOPEX + ((proj.fin23.fa || 0) * 0.05);
+  const simInterest = existingIntEst + ((proj.requestedPlafond + fxExtraLiability) * ((proj.interestRate || 9.5) / 100));
   const simEBT = simGP - simOPEX - simInterest - invWriteOff;
 
   const simAR = (simRev * params.dor) / 365;
@@ -6356,8 +6426,8 @@ function evaluateScenarioParams(proj, m, params) {
   const simGrossCycle = params.doi + params.dor;
   const simCCC = simGrossCycle - params.dop;
   const operatingCashFlow = simEBITDA + deltaOWC - invWriteOff;
-  const debtServiceRequired = proj.requestedPlafond + fxExtraLiability + simInterest;
-  const simDSCR = debtServiceRequired > 0 ? (simEBITDA + Math.max(0, deltaOWC * 0.5)) / (proj.requestedPlafond * 0.5 + simInterest) : 0;
+  const debtServiceRequired = ((proj.requestedPlafond + fxExtraLiability) * 0.5) + simInterest;
+  const simDSCR = debtServiceRequired > 0 ? (simEBITDA + Math.max(0, deltaOWC * 0.5)) / debtServiceRequired : 0;
 
   const tenorFit = simGrossCycle <= proj.scfTenorDays;
   const isViable = simGP > 0 && tenorFit && (simEBT > 0 || deltaOWC > 0) && simDSCR >= 1.05;
@@ -12189,9 +12259,11 @@ Balas HANYA format JSON valid tanpa tanda kutip markdown (\`\`\`json) atau teks 
 
 function reconcileExtractedFinancialData(parsed) {
   if (!parsed) return;
+  parsed._reconcileWarnings = [];
   ['data_year1', 'data_year2'].forEach((yearKey) => {
     const d = parsed[yearKey];
     if (!d) return;
+    const yrLabel = yearKey === 'data_year1' ? (parsed.year1 || 'Tahun 1') : (parsed.year2 || 'Tahun 2');
 
     // 1. Penggabungan Otomatis Kas & Bank jika terpisah di dokumen
     let kasVal = 0;
@@ -12272,8 +12344,17 @@ function reconcileExtractedFinancialData(parsed) {
         d.re = computedEat;
         d.retEarn = Math.round((d.retEarn - computedEat) * 100) / 100;
       }
-      // Kasus 6: Rekonsiliasi Saldo Laba terhadap Total Aktiva
+      // Kasus 6: Rekonsiliasi Saldo Laba terhadap Total Aktiva (tandai warning bila selisih material)
       else if (act > 0 && (d.retEarn !== 0 || d.re !== 0)) {
+        const rawGap = Math.abs(diff);
+        const pctGap = act > 0 ? (rawGap / act) * 100 : 100;
+        if (rawGap > Math.max(500000, act * 0.005)) {
+          parsed._reconcileWarnings.push({
+            yearLabel: yrLabel,
+            rawDiff: diff,
+            pctOfAssets: pctGap
+          });
+        }
         const targetEquity = act - liab;
         const targetTotalRetEarn = targetEquity - cap;
         if (isHasIncomeStatement && computedEat !== 0) {
@@ -12461,6 +12542,14 @@ function renderAiFinReviewTable(data) {
       <span>Silakan tinjau dan koreksi angka hasil ekstraksi (format standar: <strong>2 angka di belakang koma</strong>), lalu klik <strong>Terapkan ke Laporan Keuangan</strong>.</span>
       <span style="font-size:0.68rem; color:#0369a1; font-weight:700;">\uD83D\uDCA1 Subtotal &amp; Keseimbangan Aktiva vs Passiva dihitung dinamis</span>
     </div>
+    ${Array.isArray(data._reconcileWarnings) && data._reconcileWarnings.length > 0 ? `
+      <div style="font-size:0.70rem; color:#9a3412; background:#fff7ed; border:1px solid #fdba74; border-left:4px solid #ea580c; padding:6px 10px; border-radius:6px; margin-bottom:0.55rem; display:flex; align-items:flex-start; gap:8px;">
+        <span style="font-size:0.95rem;">\u26A0\uFE0F</span>
+        <div>
+          <strong>Peringatan Rekonsiliasi Otomatis Neraca OCR:</strong> Ditemukan selisih awal antara Total Aktiva &amp; Passiva sebelum penyeimbangan Saldo Laba (${data._reconcileWarnings.map((w) => `<strong>Th ${w.yearLabel}:</strong> selisih ${fmtRp(Math.abs(w.rawDiff))} / ${w.pctOfAssets.toFixed(1)}% Aktiva`).join('; ')}). Mohon verifikasi ulang angka Aktiva, Kewajiban, dan Ekuitas terhadap dokumen fisik laporan keuangan sebelum menyimpan!
+        </div>
+      </div>
+    ` : ''}
     ${hasSeparateKasBank ? `
       <div style="font-size:0.70rem; color:#065f46; background:#ecfdf5; border:1px solid #a7f3d0; padding:6px 10px; border-radius:6px; margin-bottom:0.55rem; display:flex; align-items:center; gap:8px;">
         <span style="font-size:0.95rem;">\u2705</span>

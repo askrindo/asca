@@ -1115,22 +1115,22 @@ function renderWelcomeHub() {
             </div>
           </div>
         </div>
-        <div class="hub-card-footer" style="display:flex; justify-content:space-between; align-items:center; gap:0.4rem; flex-wrap:wrap;">
-          <div style="display:flex; gap:0.35rem; align-items:center; flex-wrap:wrap;">
-            <button type="button" class="btn btn-outline btn-xs" onclick="duplicateProjectById('${p.id}')" title="Duplikasi Analisa Debitur" style="display:inline-flex; align-items:center; justify-content:center; gap:4px; padding:3px 9px; font-weight:700; font-size:0.72rem; min-width:76px;">
+        <div class="hub-card-footer">
+          <div class="hub-card-actions-left">
+            <button type="button" class="btn btn-outline btn-xs hub-btn-utility" onclick="duplicateProjectById('${p.id}')" title="Duplikasi Analisa Debitur">
               <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
               <span>Duplikasi</span>
             </button>
-            <button type="button" class="btn btn-outline btn-xs" onclick="exportSingleProjectJSON('${p.id}')" title="Export berkas analisa ini (.json)" style="display:inline-flex; align-items:center; justify-content:center; gap:4px; padding:3px 9px; font-weight:700; font-size:0.72rem; min-width:76px;">
+            <button type="button" class="btn btn-outline btn-xs hub-btn-utility" onclick="exportSingleProjectJSON('${p.id}')" title="Export berkas analisa ini (.json)">
               <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
               <span>Export</span>
             </button>
-            <button type="button" class="btn btn-outline btn-xs" onclick="deleteProjectById('${p.id}')" title="Hapus Berkas Analisa" style="color:#dc2626; border-color:#fca5a5; padding:3px 9px; font-weight:700; font-size:0.72rem; display:inline-flex; align-items:center; justify-content:center; gap:4px; min-width:76px;">
+            <button type="button" class="btn btn-outline btn-xs hub-btn-utility hub-btn-del" onclick="deleteProjectById('${p.id}')" title="Hapus Berkas Analisa">
               <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
               <span>Hapus</span>
             </button>
           </div>
-          <button type="button" class="btn btn-primary btn-sm" onclick="openProjectFromHub('${p.id}')" style="display:inline-flex; align-items:center; gap:0.3rem; font-size:0.75rem; padding:5px 12px; font-weight:700;">
+          <button type="button" class="btn btn-primary btn-sm hub-btn-open" onclick="openProjectFromHub('${p.id}')">
             <span>Buka Analisa</span>
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
           </button>
@@ -1194,44 +1194,44 @@ function renderWelcomeHub() {
 
     <!-- STATISTIK METRIK PORTOFOLIO -->
     <div class="hub-stat-grid">
-      <div class="hub-stat-card">
+      <div class="hub-stat-card hub-stat-total">
         <div style="display:flex; justify-content:space-between; align-items:center;">
           <span class="hub-stat-label">Total Berkas Debitur</span>
-          <span style="color:#0284c7; opacity:0.8;"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></span>
+          <span class="hub-stat-icon" style="background:#e0f2fe; color:#0284c7;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></span>
         </div>
         <span class="hub-stat-value">${projects.length}</span>
         <span class="hub-stat-sub">Semua kasus analisa tersimpan</span>
       </div>
-      <div class="hub-stat-card" style="border-left:4px solid #16a34a;">
+      <div class="hub-stat-card hub-stat-layak">
         <div style="display:flex; justify-content:space-between; align-items:center;">
-          <span class="hub-stat-label" style="color:#16a34a;">Layak Dijamin</span>
-          <span style="color:#16a34a; opacity:0.85;"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg></span>
+          <span class="hub-stat-label" style="color:#15803d;">Layak Dijamin</span>
+          <span class="hub-stat-icon" style="background:#dcfce7; color:#16a34a;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg></span>
         </div>
-        <span class="hub-stat-value" style="color:#16a34a;">${cntLayak}</span>
+        <span class="hub-stat-value" style="color:#15803d;">${cntLayak}</span>
         <span class="hub-stat-sub">Memenuhi kriteria underwriting</span>
       </div>
-      <div class="hub-stat-card" style="border-left:4px solid #d97706;">
+      <div class="hub-stat-card hub-stat-bersyarat">
         <div style="display:flex; justify-content:space-between; align-items:center;">
-          <span class="hub-stat-label" style="color:#d97706;">Persetujuan Bersyarat</span>
-          <span style="color:#d97706; opacity:0.85;"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></span>
+          <span class="hub-stat-label" style="color:#b45309;">Persetujuan Bersyarat</span>
+          <span class="hub-stat-icon" style="background:#fef3c7; color:#d97706;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></span>
         </div>
-        <span class="hub-stat-value" style="color:#d97706;">${cntBersyarat}</span>
+        <span class="hub-stat-value" style="color:#b45309;">${cntBersyarat}</span>
         <span class="hub-stat-sub">Memerlukan covenants &amp; restrukturisasi</span>
       </div>
-      <div class="hub-stat-card" style="border-left:4px solid #dc2626;">
+      <div class="hub-stat-card hub-stat-tolak">
         <div style="display:flex; justify-content:space-between; align-items:center;">
-          <span class="hub-stat-label" style="color:#dc2626;">Tolak Skema / High Risk</span>
-          <span style="color:#dc2626; opacity:0.85;"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg></span>
+          <span class="hub-stat-label" style="color:#b91c1c;">Tolak Skema / High Risk</span>
+          <span class="hub-stat-icon" style="background:#fee2e2; color:#dc2626;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg></span>
         </div>
-        <span class="hub-stat-value" style="color:#dc2626;">${cntTolak}</span>
+        <span class="hub-stat-value" style="color:#b91c1c;">${cntTolak}</span>
         <span class="hub-stat-sub">Zona risiko tinggi / tidak layak</span>
       </div>
-      <div class="hub-stat-card" style="border-left:4px solid #64748b;">
+      <div class="hub-stat-card hub-stat-pending">
         <div style="display:flex; justify-content:space-between; align-items:center;">
-          <span class="hub-stat-label" style="color:#64748b;">Belum Dianalisis</span>
-          <span style="color:#64748b; opacity:0.85;"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span>
+          <span class="hub-stat-label" style="color:#475569;">Belum Dianalisis</span>
+          <span class="hub-stat-icon" style="background:#f1f5f9; color:#64748b;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span>
         </div>
-        <span class="hub-stat-value" style="color:#64748b;">${cntPending}</span>
+        <span class="hub-stat-value" style="color:#475569;">${cntPending}</span>
         <span class="hub-stat-sub">Menunggu kelengkapan data finansial</span>
       </div>
     </div>

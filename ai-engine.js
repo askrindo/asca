@@ -51,25 +51,114 @@ function escapeHtmlSafe(str) {
     .replace(/"/g, '&quot;');
 }
 
+function parseNestedItalic(lineHtml) {
+  if (!lineHtml || lineHtml.indexOf('*') === -1) return lineHtml;
+  const tokens = lineHtml.split(/(<[^>]+>)/g);
+  const chars = [];
+  for (const tok of tokens) {
+    if (!tok) continue;
+    if (tok.startsWith('<') && tok.endsWith('>')) {
+      chars.push({ type: 'tag', val: tok });
+    } else {
+      for (let i = 0; i < tok.length; i++) {
+        chars.push({ type: 'ch', val: tok[i] });
+      }
+    }
+  }
+
+  const isBoundaryTag = (tagStr) => /^<\/?(?:div|span|p|li|br|hr)\b/i.test(tagStr);
+
+  const getPrevChar = (idx) => {
+    for (let i = idx - 1; i >= 0; i--) {
+      if (chars[i].type === 'ch') return chars[i].val;
+      if (isBoundaryTag(chars[i].val)) return ' ';
+    }
+    return '';
+  };
+  const getNextChar = (idx) => {
+    for (let i = idx + 1; i < chars.length; i++) {
+      if (chars[i].type === 'ch') return chars[i].val;
+      if (isBoundaryTag(chars[i].val)) return ' ';
+    }
+    return '';
+  };
+
+  const isWs = (c) => !c || /\s/.test(c);
+  const isWord = (c) => /[A-Za-z0-9_\u00C0-\u024F]/.test(c);
+  const isOpenBoundary = (prev) => isWs(prev) || /[([{"';\u2018\u201C\u2014\-:/]/.test(prev);
+  const isCloseBoundary = (next) => isWs(next) || /[.,;:!?)\]}"'\u2019\u201D\u2014\-:/]/.test(next);
+
+  const openers = [];
+  const pairs = [];
+
+  for (let i = 0; i < chars.length; i++) {
+    if (chars[i].type !== 'ch' || chars[i].val !== '*') continue;
+    const prev = getPrevChar(i);
+    const next = getNextChar(i);
+
+    const canOpen = !isWs(next) && !isWord(prev) && isOpenBoundary(prev);
+    const canClose = !isWs(prev) && !isWord(next) && isCloseBoundary(next);
+
+    if (canClose && openers.length > 0) {
+      const openIdx = openers.pop();
+      pairs.push([openIdx, i]);
+    } else if (canOpen) {
+      openers.push(i);
+    }
+  }
+
+  if (pairs.length === 0) return lineHtml;
+  const openSet = new Set(pairs.map((p) => p[0]));
+  const closeSet = new Set(pairs.map((p) => p[1]));
+  let out = '';
+  for (let i = 0; i < chars.length; i++) {
+    if (openSet.has(i)) out += '<em>';
+    else if (closeSet.has(i)) out += '</em>';
+    else out += chars[i].val;
+  }
+  return out;
+}
+
 function renderSimpleMarkdown(md) {
   if (!md) return '';
-  let s = escapeHtmlSafe(md);
-  // Bold **text**
-  s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-  // Italic *text*
-  s = s.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
-  // Inline code
-  s = s.replace(/`([^`]+)`/g, '<code style="background:#f1f5f9; padding:1px 4px; border-radius:3px; font-size:0.78em;">$1</code>');
-  // Headings ### / ##
-  s = s.replace(/^### (.+)$/gm, '<div style="font-weight:800; color:#0a2540; margin:0.55rem 0 0.2rem; font-size:0.82rem;">$1</div>');
-  s = s.replace(/^## (.+)$/gm, '<div style="font-weight:800; color:#005691; margin:0.65rem 0 0.25rem; font-size:0.86rem; border-bottom:1px solid #e2e8f0; padding-bottom:2px;">$1</div>');
-  // Bullet points
-  s = s.replace(/^\s*[-*]\s+(.+)$/gm, '<div style="display:flex; gap:6px; margin:2px 0; padding-left:4px;"><span style="color:#0284c7; font-weight:800;">&bull;</span><span>$1</span></div>');
-  // Numbered lists
+  let s = escapeHtmlSafe(md).replace(/\r\n?/g, '\n');
+
+  // Protect inline code spans from emphasis parsing
+  const codeSpans = [];
+  s = s.replace(/`([^`\n]+)`/g, (_, code) => {
+    const idx = codeSpans.length;
+    codeSpans.push(`<code style="background:#f1f5f9; padding:1px 4px; border-radius:3px; font-size:0.78em;">${code}</code>`);
+    return `\u0000ASCACODE${idx}\u0000`;
+  });
+
+  // Horizontal rules (---, ***, ___) before bold/italic rules
+  s = s.replace(/^\s*(?:---|\*\*\*|___)+\s*$/gm, '<hr style="border:none; border-top:1px solid #e2e8f0; margin:0.55rem 0;" />');
+
+  // Headings #### / ### / ## / #
+  s = s.replace(/^####\s+(.+)$/gm, '<div style="font-weight:700; color:#0a2540; margin:0.45rem 0 0.15rem; font-size:0.8rem;">$1</div>');
+  s = s.replace(/^###\s+(.+)$/gm, '<div style="font-weight:800; color:#0a2540; margin:0.55rem 0 0.2rem; font-size:0.82rem;">$1</div>');
+  s = s.replace(/^##\s+(.+)$/gm, '<div style="font-weight:800; color:#005691; margin:0.65rem 0 0.25rem; font-size:0.86rem; border-bottom:1px solid #e2e8f0; padding-bottom:2px;">$1</div>');
+  s = s.replace(/^#\s+(.+)$/gm, '<div style="font-weight:800; color:#0a2540; margin:0.7rem 0 0.3rem; font-size:0.9rem;">$1</div>');
+
+  // Bullet & numbered lists before inline *italic* so "* item" never pairs with inner "*"
+  s = s.replace(/^\s*[-*•]\s+(.+)$/gm, '<div style="display:flex; gap:6px; margin:2px 0; padding-left:4px;"><span style="color:#0284c7; font-weight:800;">&bull;</span><span>$1</span></div>');
   s = s.replace(/^\s*(\d+)\.\s+(.+)$/gm, '<div style="display:flex; gap:6px; margin:2px 0; padding-left:4px;"><span style="color:#0a2540; font-weight:800; min-width:16px;">$1.</span><span>$2</span></div>');
-  // Line breaks
-  s = s.replace(/\n\n/g, '<div style="height:6px;"></div>');
+
+  // Bold+Italic ***text*** and Bold **text** (supports nested *italic* inside **...**)
+  s = s.replace(/\*\*\*((?:(?!\*\*|\n\s*(?:[-*•]|\d+\.|#|<div|<hr|\n))[\s\S])+?)\*\*\*/g, '<strong><em>$1</em></strong>');
+  s = s.replace(/\*\*((?:(?!\*\*|\n\s*(?:[-*•]|\d+\.|#|<div|<hr|\n))[\s\S])+?)\*\*/g, '<strong>$1</strong>');
+
+  // Stack-based nested *italic* line-by-line (handles outer *paragraph *inner* text* without leaking "*")
+  s = s.split('\n').map(parseNestedItalic).join('\n');
+
+  // Paragraph / line breaks
+  s = s.replace(/\n{2,}/g, '<div style="height:6px;"></div>');
+  s = s.replace(/(<\/(?:div|hr)[^>]*>)\n/g, '$1');
+  s = s.replace(/\n(<(?:div|hr)\b)/g, '$1');
   s = s.replace(/\n/g, '<br/>');
+
+  // Restore inline code spans
+  s = s.replace(/\u0000ASCACODE(\d+)\u0000/g, (_, idx) => codeSpans[Number(idx)] || '');
   return s;
 }
 
@@ -2512,7 +2601,8 @@ Aturan:
 - Perhatikan faktor eksternal & makroekonomi pada tahun laporan keuangan (termasuk dampak COVID-19/PPKM, kurs/komoditas, serta data pemulihan/laba interim terbaru bila tersedia) dan bedakan risiko temporer vs struktural.
 - Jaga REALISME KOMERSIAL: jangan pernah menyarankan coverage 0% pada opsi persetujuan bersyarat (gunakan risk-sharing 35%-75%) dan jangan menyarankan syarat mustahil seperti meminta debitur menyetor modal tunai raksasa padahal debitur sedang mengajukan kredit.
 - Jika diminta simulasi what-if, hitung angka proyeksinya secara matematis dan tampilkan perbandingan Sebelum vs Sesudah.
-- Jika diminta draft surat/email/argumen komite, tulis dalam format korporat formal PT Askrindo yang siap pakai.`;
+- Jika diminta draft surat/email/argumen komite, tulis dalam format korporat formal PT Askrindo yang siap pakai.
+- Aturan format teks: gunakan **tebal** untuk penekanan poin penting, JANGAN membungkus seluruh paragraf dengan tanda bintang (*...*), dan JANGAN menyisipkan italic (*) di dalam teks tebal (**...**).`;
 
     const recentTurns = aiCopilotHistories[proj.id].slice(-8).map(turn => ({
       role: turn.role === 'user' ? 'user' : 'model',

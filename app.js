@@ -10170,18 +10170,13 @@ function renderAll() {
     if (btnPrintBanner) {
       btnPrintBanner.disabled = true;
       btnPrintBanner.classList.add('disabled');
+      btnPrintBanner.title = 'Belum ada berkas proyek analisa untuk dicetak';
     }
     const btnRevBanner = document.getElementById('btnReviewAnalisaBanner');
     if (btnRevBanner) {
       btnRevBanner.disabled = true;
       btnRevBanner.classList.add('disabled');
       btnRevBanner.classList.remove('active');
-    }
-    const btnPrint = document.getElementById('btnPrintReport');
-    if (btnPrint) {
-      btnPrint.disabled = true;
-      btnPrint.classList.add('disabled');
-      btnPrint.title = 'Belum ada berkas proyek analisa untuk dicetak';
     }
     const btnDup = document.getElementById('btnDuplicateProject');
     if (btnDup) {
@@ -10257,17 +10252,12 @@ function renderAll() {
   if (btnPrintBanner) {
     btnPrintBanner.disabled = false;
     btnPrintBanner.classList.remove('disabled');
+    btnPrintBanner.title = 'Cetak Nota Analisa Underwriting atau Simpan ke PDF dari tab mana saja';
   }
   const btnRevBanner = document.getElementById('btnReviewAnalisaBanner');
   if (btnRevBanner) {
     btnRevBanner.disabled = false;
     btnRevBanner.classList.remove('disabled');
-  }
-  const btnPrint = document.getElementById('btnPrintReport');
-  if (btnPrint) {
-    btnPrint.disabled = false;
-    btnPrint.classList.remove('disabled');
-    btnPrint.title = 'Cetak Nota Analisa Underwriting / Simpan ke PDF';
   }
   const btnDup = document.getElementById('btnDuplicateProject');
   if (btnDup) {

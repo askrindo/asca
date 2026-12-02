@@ -1537,13 +1537,23 @@ body {
   font-weight: 600;
   color: #334155;
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-start;
+  align-items: baseline;
+  gap: 0.35rem;
 }
 
 .form-group label span.unit-hint {
   color: var(--text-muted);
   font-weight: 400;
   font-size: 0.74rem;
+  margin-left: auto;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.glossary-text-run {
+  display: inline;
+  min-width: 0;
 }
 
 .form-control {

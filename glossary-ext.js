@@ -2673,7 +2673,15 @@
             if (lastIdx < val.length) {
               frag.appendChild(document.createTextNode(val.substring(lastIdx)));
             }
-            parent.replaceChild(frag, node);
+            const pDisplay = parent.nodeType === 1 ? window.getComputedStyle(parent).display : '';
+            if (pDisplay === 'flex' || pDisplay === 'inline-flex' || pDisplay === 'grid' || pDisplay === 'inline-grid') {
+              const runWrap = document.createElement('span');
+              runWrap.className = 'glossary-text-run';
+              runWrap.appendChild(frag);
+              parent.replaceChild(runWrap, node);
+            } else {
+              parent.replaceChild(frag, node);
+            }
           }
         });
       });
